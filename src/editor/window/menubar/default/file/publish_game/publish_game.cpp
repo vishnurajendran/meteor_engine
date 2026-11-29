@@ -173,7 +173,7 @@ void MPublishGameMenubarItem::drawSettingsDialog()
         config.countSelectionMax = 1;
         config.flags             = ImGuiFileDialogFlags_Modal;
         // A null filter makes this a folder picker.
-        ImGuiFileDialog::Instance()->OpenDialog(FOLDER_DIALOG, "Choose Output Folder", nullptr, config);
+        ImGuiFileDialog::Instance()->openDialog(FOLDER_DIALOG, "Choose Output Folder", nullptr, config);
     }
     ImGui::TextDisabled("Relative paths are inside the project folder. The previous build there is replaced.");
 
@@ -239,12 +239,12 @@ void MPublishGameMenubarItem::drawSettingsDialog()
         ImGui::CloseCurrentPopup();
 
     // Folder picker, drawn on top of this dialog.
-    if (ImGuiFileDialog::Instance()->Display(FOLDER_DIALOG, ImGuiWindowFlags_NoCollapse,
+    if (ImGuiFileDialog::Instance()->display(FOLDER_DIALOG, ImGuiWindowFlags_NoCollapse,
                                              ImVec2(600, 400), ImGui::GetIO().DisplaySize))
     {
-        if (ImGuiFileDialog::Instance()->IsOk())
-            copyToBuffer(outputBuffer, sizeof(outputBuffer), SString(ImGuiFileDialog::Instance()->GetCurrentPath()));
-        ImGuiFileDialog::Instance()->Close();
+        if (ImGuiFileDialog::Instance()->isOk())
+            copyToBuffer(outputBuffer, sizeof(outputBuffer), SString(ImGuiFileDialog::Instance()->getCurrentPath()));
+        ImGuiFileDialog::Instance()->close();
     }
 
     ImGui::EndPopup();

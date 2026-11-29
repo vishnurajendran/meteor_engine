@@ -1,19 +1,21 @@
 //
 // entity_clipboard.h
 //
-// Copy / cut / paste of entities, built on the two halves of
-// MEntityDuplicator: copy puts the entity's scene XML on the system
-// clipboard (so it can be pasted into another editor instance), paste
-// builds entities from it.
+// The placement half of pasting entities: builds entities from serialised
+// scene XML next to (or under) an anchor, and finishes a cut by deleting its
+// source.
 //
-// Cut copies and remembers the source; the source is only deleted once a
-// paste succeeds, and only if the clipboard still holds what was cut.
+// Holds no state. The clipboard itself lives in MEditorUtilitySubsystem -
+// use COPY / CUT / PASTE (editor_utility_subsystem.h). Nothing is put on the
+// system clipboard.
 //
 
 #ifndef ENTITY_CLIPBOARD_H
 #define ENTITY_CLIPBOARD_H
 
-#include <string>
+#include <vector>
+
+#include "core/utils/sstring.h"
 
 class MSpatialEntity;
 class MScene;
@@ -21,36 +23,24 @@ class MScene;
 class MEntityClipboard
 {
 public:
-    static bool copy(MSpatialEntity* source);
-    static bool cut(MSpatialEntity* source);
-
-    // Pastes and selects the result. With `anchor`:
+    // Builds entities from `text` and selects the first. With `anchor`:
     //   asChild = false - as a sibling right after `anchor`
     //   asChild = true  - as the last child of `anchor`
     // Without one, at the end of the scene root.
+    //
+    // `cutSource` is the entity a cut is moving, or nullptr. A paste into it
+    // lands next to it instead, and it is destroyed once the paste succeeds.
+    //
     // Returns the first pasted entity, or nullptr.
-    static MSpatialEntity* paste(MSpatialEntity* anchor, bool asChild = false);
+    static MSpatialEntity* paste(const SString& text, MSpatialEntity* anchor, bool asChild,
+                                 MSpatialEntity* cutSource);
 
-    // Clipboard holds entities. Reads (and parses) the system clipboard -
-    // call it when drawing a menu, not every frame.
-    [[nodiscard]] static bool canPaste();
-
-    // True for the entity waiting to be moved by a pending cut (or one of its
-    // descendants) - lets the hierarchy dim it.
-    [[nodiscard]] static bool isPendingCut(MSpatialEntity* entity);
-
-    // Act on MEditorApplication::SelectedObject (Edit menu / shortcuts).
-    static void copySelected();
-    static void cutSelected();
-    static void pasteAtSelection();
+    [[nodiscard]] static bool isSelfOrDescendant(MSpatialEntity* entity, const MSpatialEntity* ancestor);
 
 private:
-    static MSpatialEntity* liveCutSource();   // nullptr once deleted or no cut pending
-    static void            clearCut();
-
-    static MSpatialEntity* cutSource;
-    static MScene*         cutScene;
-    static std::string     cutText;
+    static MScene*         activeScene();
+    static int             indexOf(const std::vector<MSpatialEntity*>& list, const MSpatialEntity* entity);
+    static MSpatialEntity* selectedEntity();
 };
 
 #endif // ENTITY_CLIPBOARD_H

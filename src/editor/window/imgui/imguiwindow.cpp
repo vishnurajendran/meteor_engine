@@ -128,14 +128,26 @@ void MImGuiWindow::drawGUI(const float deltaTime)
     ImGuizmo::BeginFrame();
 
     // Poll raw input state for the frame, then dispatch shortcuts.
+    // The input subsystem reads the global keyboard state, which includes
+    // keys typed into other applications - so only poll while the editor has
+    // focus, and release everything otherwise (as the player does).
+    const bool hasFocus = coreWindow.hasFocus();
+    if (auto* input = MEngineSubsystemRegistry::getSubsystem<IInputSubsystem>())
+    {
+        if (hasFocus)
+            input->poll();
+        else
+            input->releaseAll();
+    }
     // Skip shortcut dispatch when ImGui has a text field focused so
     // that typing "S" into a rename box doesn't trigger Ctrl-less bindings.
-    if (auto* input = MEngineSubsystemRegistry::getSubsystem<IInputSubsystem>())
-        input->poll();
     // Shortcuts (Ctrl+S, ...) are off while a publish runs: nothing may
-    // change the project until it is done.
-    if (!ImGui::GetIO().WantTextInput && !MGamePublisher::isPublishing())
+    // change the project until it is done. They also wait for a second
+    // focused frame: a combination still held from another application
+    // (Ctrl+V, then click back) would otherwise fire on the first.
+    if (hasFocus && hadFocusLastFrame && !ImGui::GetIO().WantTextInput && !MGamePublisher::isPublishing())
         MShortcutListener::poll();
+    hadFocusLastFrame = hasFocus;
 
     drawMenuBar();
     MMenubarTreeNode::drawAllPopups();

@@ -1,8 +1,8 @@
 //
 // clipboard_menu_items.h
 //
-// Edit/Cut (Ctrl+X), Edit/Copy (Ctrl+C), Edit/Paste (Ctrl+V) for entities.
-// See MEntityClipboard.
+// Edit/Cut (Ctrl+X), Edit/Copy (Ctrl+C), Edit/Paste (Ctrl+V) on the selected
+// object, through the editor's internal clipboard. See MEditorUtilitySubsystem.
 //
 
 #ifndef CLIPBOARD_MENU_ITEMS_H

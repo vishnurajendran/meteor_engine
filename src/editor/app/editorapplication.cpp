@@ -38,6 +38,7 @@
 #include "core/engine/scripting/interface/scripting_engine_interface.h"
 #include "core/utils/guid.h"
 #include "editor/publishing/game_publisher.h"
+#include "editor/editor_utils/editor_utility_subsystem.h"
 #include "core/memory/mnew.h"
 
 MObject* MEditorApplication::SelectedObject = nullptr;
@@ -199,6 +200,10 @@ void MEditorApplication::registerSubsystems()
     // Editor Simulation Manager, we will register as the concrete class for now. in the future, if
     // we need to explose APIs for this system, then wire that through an interface.
     simulationManagerSubsystem = MEngineSubsystemRegistry::registerSubsystem<MEditorSimulationManagerSubsystem, MEditorSimulationManagerSubsystem>(false);
+
+    // Undo / redo and copy / paste (UNDO_RECORD, COPY, PASTE, ...). Looks up
+    // the scene manager and asset manager only when used.
+    MEngineSubsystemRegistry::registerSubsystem<MEditorUtilitySubsystem>();
 
 }
 

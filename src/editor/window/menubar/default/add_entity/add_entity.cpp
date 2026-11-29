@@ -29,7 +29,7 @@ static void spawnPrimitive(const char* meshAssetPath, const char* name)
     auto* entity = MSpatialEntity::createInstance<MStaticMeshEntity>(name);
     const auto mesh = MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>()->getAsset<MStaticMeshAsset>(meshAssetPath);
     const auto material = MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>()->getAsset<MMaterialAsset>(MAT_DEFAULT);
-    if (!mesh && !material)
+    if (mesh && material)
     {
         entity->setMaterialAsset(material);
         entity->setStaticMeshAsset(mesh);

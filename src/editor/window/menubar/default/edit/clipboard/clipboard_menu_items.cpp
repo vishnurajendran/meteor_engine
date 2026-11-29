@@ -6,7 +6,8 @@
 
 #include "imgui.h"
 
-#include "editor/editor_utils/entity_clipboard.h"
+#include "editor/app/editorapplication.h"
+#include "editor/editor_utils/editor_utility_subsystem.h"
 #include "editor/window/menubar/menubartree.h"
 #include "core/memory/mnew.h"
 
@@ -25,7 +26,7 @@ bool MCutSelectedMenubarItem::registered = []()
 
 void MCutSelectedMenubarItem::onSelect()
 {
-    if (!textFieldActive()) MEntityClipboard::cutSelected();
+    if (!textFieldActive()) CUT(MEditorApplication::SelectedObject);
 }
 
 bool MCopySelectedMenubarItem::registered = []()
@@ -36,7 +37,7 @@ bool MCopySelectedMenubarItem::registered = []()
 
 void MCopySelectedMenubarItem::onSelect()
 {
-    if (!textFieldActive()) MEntityClipboard::copySelected();
+    if (!textFieldActive()) COPY(MEditorApplication::SelectedObject);
 }
 
 bool MPasteMenubarItem::registered = []()
@@ -47,5 +48,5 @@ bool MPasteMenubarItem::registered = []()
 
 void MPasteMenubarItem::onSelect()
 {
-    if (!textFieldActive()) MEntityClipboard::pasteAtSelection();
+    if (!textFieldActive()) PASTE(MEditorApplication::SelectedObject);
 }
