@@ -20,6 +20,7 @@
 #include <cctype>
 #include <algorithm>
 #include "core/memory/mnew.h"
+#include "editor/editor_utils/editor_utility_subsystem.h"
 
 // ---------------------------------------------------------------------------
 // Display-name formatting helpers
@@ -280,7 +281,13 @@ bool MSpatialEntityInspectorDrawer::drawCompositionField(MSpatialEntity* target)
 
     ImGui::SameLine();
     if (ImGui::Button("Reset##comp", ImVec2(buttonWidth, 0)))
+    {
+        // The old root is destroyed and a new one built from the asset: one
+        // step, recorded as the old one's delete plus the new one's creation.
+        UNDO_SCOPE("Reset Composition");
+        UNDO_RECORD_REMOVED(root, SString("Reset ") + root->getName());
         replaced = MCompositionUtility::resetInstance(root) != nullptr;
+    }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Discard changes and rebuild this instance from the .comp.\n"
                           "Name, enabled state and root transform are kept.");
@@ -289,7 +296,10 @@ bool MSpatialEntityInspectorDrawer::drawCompositionField(MSpatialEntity* target)
     ImGui::SameLine();
     ImGui::BeginDisabled(simulating);
     if (ImGui::Button("Unlink##comp", ImVec2(buttonWidth, 0)))
+    {
+        UNDO_EDIT(root, SString("Unlink ") + root->getName());
         MCompositionUtility::unlink(root);
+    }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Break the link to the .comp — the entities stay as plain entities.");
     ImGui::EndDisabled();

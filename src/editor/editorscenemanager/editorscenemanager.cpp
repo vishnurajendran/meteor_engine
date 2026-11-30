@@ -7,6 +7,7 @@
 #include "core/engine/engine_statics.h"
 #include "core/engine/scene/serialisation/scene_serialiser.h"
 #include "editor/app/editorapplication.h"
+#include "editor/editor_utils/editor_utility_subsystem.h"
 #include "editor/settings/editor_settings.h"
 #include "editorscenecamera.h"
 
@@ -75,6 +76,12 @@ bool MEditorSceneManager::closeActiveScene()
     // entities, crashing on the next frame when the hierarchy or scene view
     // tries to dereference it.
     MEditorApplication::SelectedObject = nullptr;
+
+    // Undo history refers to this scene's entities by GUID. They are rebuilt
+    // with new GUIDs on every load - including entering and leaving play
+    // mode, which reload the scene - so the history ends with the scene.
+    if (auto* undo = MEngineSubsystemRegistry::getSubsystem<MEditorUtilitySubsystem>())
+        undo->clearHistory();
 
     if (editorSceneCamera)
     {

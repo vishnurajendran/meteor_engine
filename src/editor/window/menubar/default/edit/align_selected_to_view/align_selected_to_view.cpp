@@ -7,6 +7,7 @@
 #include "editor/app/editorapplication.h"
 #include "editor/window/menubar/menubartree.h"
 #include "core/memory/mnew.h"
+#include "editor/editor_utils/editor_utility_subsystem.h"
 
 bool MAlignObjectToViewMenubarItem::registered = []()
 {
@@ -31,6 +32,7 @@ void MAlignObjectToViewMenubarItem::onSelect()
     auto spatial = dynamic_cast<MSpatialEntity*>(selected);
     if (spatial == nullptr) return;
 
+    UNDO_EDIT(spatial, SString("Align ") + spatial->getName() + " to View");
     spatial->setWorldPosition(camera->getWorldPosition());
     spatial->setWorldRotation(camera->getWorldRotation());
 }

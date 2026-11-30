@@ -10,6 +10,7 @@
 #include "core/engine/subsystem/subsystem_registry.h"
 #include "core/utils/logger.h"
 #include "editor/app/editorapplication.h"
+#include "editor/editor_utils/editor_utility_subsystem.h"
 
 namespace
 {
@@ -68,7 +69,11 @@ namespace
 
         const std::vector<MSpatialEntity*> children = from->getChildren();   // copy: reparenting edits the list
         for (auto* child : children)
-            if (child) child->setParent(to);
+        {
+            if (!child) continue;
+            UNDO_EDIT(child, SString("Move ") + child->getName());
+            child->setParent(to);
+        }
     }
 }
 
@@ -83,6 +88,10 @@ namespace MMeshEntitySwapper
     {
         MAsset* asset = findAsset(assetId);
         int swapped = 0;
+
+        // One undo step. Per entity, in order: the replacement's creation, its
+        // children moving over, the original's delete - undone in reverse.
+        UNDO_SCOPE("Swap Mesh Entities");
         for (MSpatialEntity* entity : collectMismatched(assetId))
         {
             MMeshEntityBase* replacement = nullptr;
@@ -99,11 +108,12 @@ namespace MMeshEntitySwapper
                 replacement = created;
             }
             if (!replacement) continue;
+            UNDO_RECORD_ADDED(replacement, SString("Create ") + replacement->getName());
 
             moveCommonState(dynamic_cast<MMeshEntityBase*>(entity), replacement);
             if (MEditorApplication::SelectedObject == entity)
                 MEditorApplication::SelectedObject = replacement;
-            entity->destroy();
+            DELETE_OBJECT(entity);
             ++swapped;
         }
         if (swapped > 0)

@@ -130,6 +130,24 @@ add_library(stb INTERFACE)
 target_include_directories(stb INTERFACE ${stb_SOURCE_DIR})
 
 # ---------------------------------------------------------------------------
+# diff-match-patch  (leutloff/diff-match-patch-cpp-stl, Apache-2.0)
+# ---------------------------------------------------------------------------
+# Header-only STL port of Google's diff-match-patch, used by the editor's undo
+# history to store entity edits as patches. SOURCE_SUBDIR points at a folder
+# that doesn't exist so FetchContent only downloads it: the repo's own
+# CMakeLists builds its test programs, which we don't want.
+FetchContent_Declare(
+        diff_match_patch
+        GIT_REPOSITORY https://github.com/leutloff/diff-match-patch-cpp-stl.git
+        GIT_TAG master
+        SOURCE_SUBDIR do-not-build
+)
+FetchContent_MakeAvailable(diff_match_patch)
+
+add_library(diff_match_patch INTERFACE)
+target_include_directories(diff_match_patch INTERFACE ${diff_match_patch_SOURCE_DIR})
+
+# ---------------------------------------------------------------------------
 # IMGUIZMO
 # ---------------------------------------------------------------------------
 FetchContent_Declare(
@@ -501,6 +519,7 @@ if (BUILD_EDITOR)
             ${METEOR_RMLUI_DEBUGGER}   # the editor's UI debugger toggle; never in games
     )
     target_include_directories(${EDITOR_NAME} PRIVATE "${rmlui_SOURCE_DIR}/Backends")
+    target_link_libraries(${EDITOR_NAME} PRIVATE diff_match_patch)   # undo history (editor only)
     target_link_options(${EDITOR_NAME} PRIVATE "-Wl,--allow-multiple-definition")
 endif()
 

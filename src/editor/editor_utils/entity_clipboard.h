@@ -2,8 +2,8 @@
 // entity_clipboard.h
 //
 // The placement half of pasting entities: builds entities from serialised
-// scene XML next to (or under) an anchor, and finishes a cut by deleting its
-// source.
+// scene XML next to (or under) an anchor. Finishing a cut (deleting the
+// source) is left to the caller, so it can be recorded for undo.
 //
 // Holds no state. The clipboard itself lives in MEditorUtilitySubsystem -
 // use COPY / CUT / PASTE (editor_utility_subsystem.h). Nothing is put on the
@@ -29,7 +29,8 @@ public:
     // Without one, at the end of the scene root.
     //
     // `cutSource` is the entity a cut is moving, or nullptr. A paste into it
-    // lands next to it instead, and it is destroyed once the paste succeeds.
+    // lands next to it instead, and its name doesn't count as taken. It is
+    // not deleted here.
     //
     // Returns the first pasted entity, or nullptr.
     static MSpatialEntity* paste(const SString& text, MSpatialEntity* anchor, bool asChild,
@@ -40,7 +41,6 @@ public:
 private:
     static MScene*         activeScene();
     static int             indexOf(const std::vector<MSpatialEntity*>& list, const MSpatialEntity* entity);
-    static MSpatialEntity* selectedEntity();
 };
 
 #endif // ENTITY_CLIPBOARD_H

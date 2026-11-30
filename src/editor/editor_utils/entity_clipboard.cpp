@@ -10,7 +10,6 @@
 #include "core/engine/entities/spatial/spatial.h"
 #include "core/engine/scene/scene.h"
 #include "core/engine/scene/scenemanager.h"
-#include "core/utils/logger.h"
 #include "editor/app/editorapplication.h"
 
 // ---- Helpers ----------------------------------------------------------------------------
@@ -32,11 +31,6 @@ int MEntityClipboard::indexOf(const std::vector<MSpatialEntity*>& list, const MS
 {
     const auto it = std::ranges::find(list, entity);
     return it == list.end() ? -1 : static_cast<int>(std::distance(list.begin(), it));
-}
-
-MSpatialEntity* MEntityClipboard::selectedEntity()
-{
-    return dynamic_cast<MSpatialEntity*>(MEditorApplication::SelectedObject);
 }
 
 // ---- Paste ----------------------------------------------------------------------------
@@ -79,15 +73,6 @@ MSpatialEntity* MEntityClipboard::paste(const SString& text, MSpatialEntity* anc
     // doesn't count - it's about to go).
     for (auto* e : created)
         MEntityDuplicator::makeNameUnique(e, true, cutSource);
-
-    if (cutSource)
-    {
-        // Deselect before deleting, or the inspector keeps a freed pointer.
-        if (auto* selected = selectedEntity(); selected && isSelfOrDescendant(selected, cutSource))
-            MEditorApplication::SelectedObject = nullptr;
-        MLOG(SString("Cut:: moved ") + cutSource->getName());
-        cutSource->destroy();
-    }
 
     MEditorApplication::SelectedObject = created.front();
     return created.front();

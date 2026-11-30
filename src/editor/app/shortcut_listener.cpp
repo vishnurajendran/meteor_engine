@@ -45,7 +45,7 @@ void MShortcutListener::poll()
 
         if (SInput::pressedThisFrame(binding.key))
         {
-            item->onSelect();
+            item->select();
             // Fire only the first match per frame to prevent double dispatch.
             return;
         }

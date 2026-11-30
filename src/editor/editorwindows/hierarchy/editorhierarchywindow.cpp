@@ -263,7 +263,10 @@ void MEditorHierarchyWindow::onGui(float deltaTime)
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("HIERARCHY_ENTITY"))
         {
             if (auto* src = *static_cast<MSpatialEntity**>(payload->Data))
+            {
+                UNDO_EDIT(src, SString("Unparent ") + src->getName());
                 scene->insertRootEntityAt(src, static_cast<int>(scene->getRootEntities().size()));
+            }
             draggedEntity = dropTargetEntity = nullptr;
         }
         ImGui::EndDragDropTarget();
@@ -522,6 +525,7 @@ void MEditorHierarchyWindow::drawEntityRow(MSpatialEntity* entity)
         {
             if (auto* src = *static_cast<MSpatialEntity**>(payload->Data); src && src != entity)
             {
+                UNDO_EDIT(src, SString(zone == EDropZone::Reparent ? "Reparent " : "Reorder ") + src->getName());
                 if (zone == EDropZone::Reparent)
                 {
                     src->setParent(entity);
@@ -649,14 +653,14 @@ void MEditorHierarchyWindow::drawEntityRow(MSpatialEntity* entity)
             ImGuiInputTextFlags_AutoSelectAll);
 
         // Commit when Enter is pressed or the field loses focus
-        if (confirmed)
+        if (confirmed || (!ImGui::IsItemActive() && !ImGui::IsItemFocused()))
         {
-            entity->setName(SString(renameBuffer));
-            renamingEntity = nullptr;
-        }
-        else if (!ImGui::IsItemActive() && !ImGui::IsItemFocused())
-        {
-            entity->setName(SString(renameBuffer));
+            const SString newName(renameBuffer);
+            if (newName != entity->getName())
+            {
+                UNDO_EDIT(entity, SString("Rename ") + entity->getName());
+                entity->setName(newName);
+            }
             renamingEntity = nullptr;
         }
     }
@@ -719,7 +723,10 @@ void MEditorHierarchyWindow::openContextMenu(MSpatialEntity* entity)
     {
         bool isEnabled = target->getEnabled();
         if (ImGui::MenuItem(isEnabled ? "Disable" : "Enable"))
+        {
+            UNDO_EDIT(target, SString(isEnabled ? "Disable " : "Enable ") + target->getName());
             target->setEnabled(!isEnabled);
+        }
     }
 
     if (ImGui::MenuItem("Rename"))
@@ -779,6 +786,7 @@ void MEditorHierarchyWindow::openContextMenu(MSpatialEntity* entity)
         auto* scene = MEngineSubsystemRegistry::getSubsystem<MSceneManager>()->getActiveScene();
         if (scene && target)
         {
+            UNDO_SCOPE("Create Empty Child");   // records the new entity
             auto* child = MSpatialEntity::createInstance("New Entity");
             if (child)
                 child->setParent(target);
