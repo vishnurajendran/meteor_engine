@@ -124,7 +124,7 @@ void MCollisionBodyEntityInspectorDrawer::drawCenterOfMassRow(const SVector3& co
 void MCollisionBodyEntityInspectorDrawer::drawPhysicsLayerRow(MCollisionBodyEntity* body)
 {
     START_FIELD_DRAW("Physics Layer")
-        const auto* layers = MEngineStatics::getPhysicsLayers();
+        const auto* layers = MEngineStatics::getPhysicsSettings();
         int layerIdx = glm::clamp(body->physicsLayer.get(), 0, 31);
 
         if (layers)

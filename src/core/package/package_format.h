@@ -111,7 +111,7 @@ struct SStartupScene
 // Project settings baked into the build. Read-only for players.
 struct SEmbeddedSettings
 {
-    SString physicsLayersXml;   // MPhysicsLayersSettings document
+    SString physicsSettingsXml;   // MPhysicsSettings document
     SString engineSettingsXml;  // engine settings document (rendering, physics); window
                                 // settings in it are ignored, those come from PlayerSettings.xml
 };

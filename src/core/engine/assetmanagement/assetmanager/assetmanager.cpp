@@ -137,21 +137,43 @@ void MAssetManager::refresh() {
     defferedLoadableAssetList.clear(); // redundant but better to have.
     MLOG(STR("AssetManager:: Starting Refresh from ") + source().getDebugName());
 
+    // Progress: loading files is the first 80%, deferred loads the rest.
+    // Files are only counted when someone is listening.
+    int fileCount = 0;
+    if (refreshProgress)
+    {
+        refreshProgress(0.0f);
+        source().enumerate([&](const SAssetSourceEntry& entry)
+        {
+            if (!entry.isDirectory && !MAssetPath::isIgnored(entry.path))
+                ++fileCount;
+        });
+    }
+
     int assetCount = 0;
+    int filesDone  = 0;
     source().enumerate([&](const SAssetSourceEntry& entry)
     {
         if (entry.isDirectory || MAssetPath::isIgnored(entry.path))
             return;
         if (loadAsset(entry.path))
             ++assetCount;
+        if (refreshProgress && fileCount > 0)
+            refreshProgress(0.8f * static_cast<float>(++filesDone) / static_cast<float>(fileCount));
     });
 
     MLOG(STR("AssetManager:: Loading Deferred Assets"));
+    const size_t deferredCount = defferedLoadableAssetList.size();
+    size_t       deferredDone  = 0;
     for (auto asset: defferedLoadableAssetList) {
 
         if(asset)
             asset->deferredAssetLoad(false);
+        if (refreshProgress)
+            refreshProgress(0.8f + 0.2f * static_cast<float>(++deferredDone) / static_cast<float>(deferredCount));
     }
+    if (refreshProgress)
+        refreshProgress(1.0f);
     MLOG(SString::format("AssetManager:: Refresh Completed ({0} assets)", SString::fromInt(assetCount)));
 }
 

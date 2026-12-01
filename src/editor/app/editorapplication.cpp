@@ -3,6 +3,13 @@
 //
 
 #include "editorapplication.h"
+#include "core/engine_version.h"
+#include <cstdlib>
+#include <optional>
+#include <string>
+#include <cstdint>
+#include <cmath>
+#include <algorithm>
 #include "core/utils/meteor_paths.h"
 
 #include <windows.h>
@@ -259,11 +266,12 @@ void MEditorApplication::initialise() {
     MEngineStatics::loadSettings<MEditorSettings>(SSettingsPaths
     {
         .engineSettingsPath = getEngineSettingsPath(),
-        .physicsLayerSettingsPath = DEFAULT_PHYSICS_SETTINGS_PATH
+        .physicsSettingsPath = DEFAULT_PHYSICS_SETTINGS_PATH
     });
 
     registerSubsystems();
 
+    splashProgress = 0.05f;   // settings and subsystems are done
     std::thread splashThread(&MEditorApplication::showSplashScreen, this);
 
     //appRunning = true;
@@ -273,6 +281,7 @@ void MEditorApplication::initialise() {
     const auto winY = MEngineStatics::getEngineSettings()->resY.get();
     const auto fps= MEngineStatics::getEngineSettings()->fps.get();
     window->initialiseWindow(STR("Meteorite Editor - ") + projectManager.getDescriptor().name, SVector2(winX, winY), fps);
+    splashProgress = 0.10f;
     windowResizedSubscription = window->onResized.add([](const SVector2& size)
     {
         MVERBOSE(STR("Meteorite:: Resized Window"));
@@ -307,12 +316,14 @@ void MEditorApplication::initialise() {
     // Window menu entries; restores the last layout. Before buildTree().
     MEditorSubWindowRegistry::init();
     MVERBOSE(STR("Loaded Editor Windows"));
+    splashProgress = 0.95f;
 
     MMenubarTreeNode::buildTree();
     MVERBOSE(STR("Built Menubar Items"));
 
     MGizmos::enableGizmos(true);
 
+    splashProgress = 1.0f;
     window->setVisible(true);
     splashShowing = false;
     splashThread.join();
@@ -347,10 +358,83 @@ float MEditorApplication::getPhysicsStep() const
     return 1.0f / tickRate;
 }
 
+// ---- Splash screen --------------------------------------------------------------
+//
+//  +--------------------------------------------------------------+
+//  |                      splash.png artwork                      |
+//  |  METEOR ENGINE                                               |
+//  |  METEORITE EDITOR                                            |
+//  |--------------------------------------------------------------|
+//  |                                                          [x] |  quit
+//  ...
+//  |  Loading step (latest log line)...   MyProject  ·  v0.1.0    |  status band
+//  |==========================>                                   |  load progress
+//  +--------------------------------------------------------------+
+
+static constexpr unsigned SPLASH_WIDTH   = 960;
+static constexpr unsigned SPLASH_HEIGHT  = 540;
+static constexpr float    SPLASH_BAND_H  = 34.0f;   // status band at the bottom
+static constexpr float    SPLASH_BAR_H   = 3.0f;    // progress bar along the bottom edge
+static constexpr float    SPLASH_PAD_X   = 32.0f;   // matches the artwork's title margin
+static constexpr float    SPLASH_FADE_S  = 0.25f;
+static const sf::Color    SPLASH_ACCENT(90, 205, 220);   // the streaks' cyan
+static constexpr float    SPLASH_CLOSE_SIZE = 28.0f;     // quit button, top right
+
+// One line of log text: newlines and runs of spaces collapsed.
+static std::string splashStatusLine(const SString& message)
+{
+    std::string line;
+    bool        space = false;
+    for (const char c : message.str())
+    {
+        if (c == '\n' || c == '\r' || c == '\t' || c == ' ')
+        {
+            space = !line.empty();
+            continue;
+        }
+        if (space)
+            line += ' ';
+        line += c;
+        space = false;
+    }
+    return line;
+}
+
+// Sets UTF-8 `value`, shortened with "..." until it fits `maxWidth` pixels.
+static void splashFitText(sf::Text& text, const std::string& value, float maxWidth)
+{
+    const auto setUtf8 = [&text](const std::string& utf8) {
+        text.setString(sf::String::fromUtf8(utf8.begin(), utf8.end()));
+    };
+
+    setUtf8(value);
+    if (text.getLocalBounds().size.x <= maxWidth)
+        return;
+
+    std::string shortened = value;
+    while (!shortened.empty())
+    {
+        // Drop one whole character: continuation bytes (10xxxxxx), then its lead byte.
+        while (!shortened.empty() && (static_cast<unsigned char>(shortened.back()) & 0xC0) == 0x80)
+            shortened.pop_back();
+        if (!shortened.empty())
+            shortened.pop_back();
+
+        setUtf8(shortened + "...");
+        if (text.getLocalBounds().size.x <= maxWidth)
+            return;
+    }
+}
+
 void MEditorApplication::showSplashScreen()
 {
-    sf::RenderWindow splashWindow(sf::VideoMode(sf::Vector2u(960, 540)), "Meteorite-Splash", sf::Style::None);
+    sf::RenderWindow splashWindow(sf::VideoMode(sf::Vector2u(SPLASH_WIDTH, SPLASH_HEIGHT)), "Meteorite-Splash", sf::Style::None);
     splashWindow.setFramerateLimit(60);
+
+    // Centred on the main screen.
+    const sf::Vector2u desktop = sf::VideoMode::getDesktopMode().size;
+    splashWindow.setPosition(sf::Vector2i((static_cast<int>(desktop.x) - static_cast<int>(SPLASH_WIDTH)) / 2,
+                                          (static_cast<int>(desktop.y) - static_cast<int>(SPLASH_HEIGHT)) / 2));
 
     splashWindow.setActive(true);
     splashWindow.setVisible(true);
@@ -362,36 +446,153 @@ void MEditorApplication::showSplashScreen()
     SetForegroundWindow(hwnd);               // Bring to foreground
     SetFocus(hwnd);
 
+    const sf::Vector2f size(static_cast<float>(SPLASH_WIDTH), static_cast<float>(SPLASH_HEIGHT));
 
+    // Quit button: closes the editor right away, even mid-load.
+    const sf::FloatRect closeRect({ size.x - SPLASH_CLOSE_SIZE - 8.0f, 8.0f }, { SPLASH_CLOSE_SIZE, SPLASH_CLOSE_SIZE });
+    sf::RectangleShape  closeHover(closeRect.size);
+    closeHover.setPosition(closeRect.position);
+    closeHover.setFillColor(sf::Color(200, 40, 40, 200));
+    sf::RectangleShape closeStroke({ 12.0f, 1.5f });
+    closeStroke.setOrigin({ 6.0f, 0.75f });
+    closeStroke.setPosition(closeRect.position + closeRect.size * 0.5f);
+
+    // Artwork, stretched to the window.
     sf::Texture splashTexture;
-    splashTexture.loadFromFile(ENGINE_PATH("meteor_assets/splash.png").str());
+    const bool  hasArtwork = splashTexture.loadFromFile(ENGINE_PATH("meteor_assets/splash.png").str());
+    splashTexture.setSmooth(true);
+    sf::Sprite artwork(splashTexture);
+    if (hasArtwork)
+        artwork.setScale({ size.x / static_cast<float>(splashTexture.getSize().x),
+                           size.y / static_cast<float>(splashTexture.getSize().y) });
 
-    sf::Sprite sprite(splashTexture);
-    sprite.setScale( { splashWindow.getSize().x / (float)splashTexture.getSize().x,
-                    splashWindow.getSize().y / (float)splashTexture.getSize().y});
+    // Status band: darkens the bottom of the artwork so the text reads.
+    sf::RectangleShape band({ size.x, SPLASH_BAND_H });
+    band.setPosition({ 0.0f, size.y - SPLASH_BAND_H });
+    band.setFillColor(sf::Color(4, 8, 12, 200));
 
-    sf::Font font;
-    font.openFromFile(ENGINE_PATH("meteor_assets/fonts/open-sans/OpenSans-Regular.ttf").str());
-    sf::Text text(font, "Loading Meteorite...");
-    text.setCharacterSize(12); // in pixels
-    text.setFillColor(sf::Color::White);
-    text.setPosition(sf::Vector2f(30, 500));
+    sf::RectangleShape bandLine({ size.x, 1.0f });
+    bandLine.setPosition({ 0.0f, size.y - SPLASH_BAND_H });
+    bandLine.setFillColor(sf::Color(255, 255, 255, 18));
 
-    while (splashShowing && splashWindow.isOpen())
-    {
-        std::optional<sf::Event> event;
-        while (event = splashWindow.pollEvent())
+    // Load progress along the bottom edge (splashProgress, eased so it glides).
+    sf::RectangleShape barTrack({ size.x, SPLASH_BAR_H });
+    barTrack.setPosition({ 0.0f, size.y - SPLASH_BAR_H });
+    barTrack.setFillColor(sf::Color(255, 255, 255, 12));
+
+    sf::RectangleShape barFill({ 0.0f, SPLASH_BAR_H });
+    barFill.setPosition({ 0.0f, size.y - SPLASH_BAR_H });
+    barFill.setFillColor(SPLASH_ACCENT);
+    float shownProgress = 0.0f;
+
+    // Faint 1px frame, so the borderless window has an edge on dark desktops.
+    sf::RectangleShape frame({ size.x - 2.0f, size.y - 2.0f });
+    frame.setPosition({ 1.0f, 1.0f });
+    frame.setFillColor(sf::Color::Transparent);
+    frame.setOutlineThickness(1.0f);
+    frame.setOutlineColor(sf::Color(255, 255, 255, 28));
+
+    // Black overlay for the fade in / out.
+    sf::RectangleShape fade(size);
+    fade.setFillColor(sf::Color::Black);
+
+    sf::Font   font;
+    const bool hasFont = font.openFromFile(ENGINE_PATH("meteor_assets/fonts/open-sans/OpenSans-Regular.ttf").str());
+
+    const float textY = size.y - SPLASH_BAND_H + (SPLASH_BAND_H - SPLASH_BAR_H) * 0.5f;
+
+    // Right side of the band: project and engine version.
+    sf::Text project(font, "", 12);
+    project.setFillColor(sf::Color(255, 255, 255, 120));
+    const SString projectName = projectManager.getDescriptor().name;
+    const std::string version = std::string("v") + ENGINE_VERSION;
+    const std::string right = projectName.empty() ? version : projectName.str() + "   \xC2\xB7   " + version;   // UTF-8 middle dot
+    project.setString(sf::String::fromUtf8(right.begin(), right.end()));
+    const sf::FloatRect projectBounds = project.getLocalBounds();
+    project.setOrigin({ projectBounds.position.x + projectBounds.size.x, projectBounds.position.y + projectBounds.size.y * 0.5f });
+    project.setPosition({ size.x - SPLASH_PAD_X, textY });
+
+    sf::Text status(font, "", 12);
+    status.setFillColor(sf::Color(255, 255, 255, 200));
+    const float statusMaxWidth = size.x - SPLASH_PAD_X * 3.0f - projectBounds.size.x;
+
+    // Draws one frame; `fadeAlpha` 0 = fully visible, 1 = black.
+    const auto drawFrame = [&](float dt, float fadeAlpha) {
+        splashWindow.clear(sf::Color(6, 10, 14));
+        if (hasArtwork)
+            splashWindow.draw(artwork);
+
+        splashWindow.draw(band);
+        splashWindow.draw(bandLine);
+
+        if (hasFont)
         {
-            continue;
+            splashFitText(status, splashStatusLine(MLogger::getLastMessage()), statusMaxWidth);
+            const sf::FloatRect bounds = status.getLocalBounds();
+            status.setOrigin({ bounds.position.x, bounds.position.y + bounds.size.y * 0.5f });
+            status.setPosition({ SPLASH_PAD_X, textY });
+            splashWindow.draw(status);
+            splashWindow.draw(project);
         }
 
-        text.setString(MLogger::getLastMessage().c_str());
-        splashWindow.clear();
-        splashWindow.draw(sprite);
-        splashWindow.draw(text);
+        const float target = std::clamp(splashProgress.load(), 0.0f, 1.0f);
+        shownProgress += (target - shownProgress) * std::min(1.0f, dt * 8.0f);
+        barFill.setSize({ size.x * shownProgress, SPLASH_BAR_H });
+        splashWindow.draw(barTrack);
+        splashWindow.draw(barFill);
+
+        // Quit button: red on hover.
+        const sf::Vector2f mouse(sf::Mouse::getPosition(splashWindow));
+        if (closeRect.contains(mouse))
+            splashWindow.draw(closeHover);
+        closeStroke.setFillColor(closeRect.contains(mouse) ? sf::Color::White : sf::Color(255, 255, 255, 170));
+        closeStroke.setRotation(sf::degrees(45.0f));
+        splashWindow.draw(closeStroke);
+        closeStroke.setRotation(sf::degrees(-45.0f));
+        splashWindow.draw(closeStroke);
+
+        splashWindow.draw(frame);
+
+        if (fadeAlpha > 0.0f)
+        {
+            fade.setFillColor(sf::Color(0, 0, 0, static_cast<std::uint8_t>(std::clamp(fadeAlpha, 0.0f, 1.0f) * 255.0f)));
+            splashWindow.draw(fade);
+        }
         splashWindow.display();
+    };
+
+    sf::Clock clock;
+    sf::Clock frameClock;
+    while (splashShowing && splashWindow.isOpen())
+    {
+        while (const std::optional<sf::Event> event = splashWindow.pollEvent())
+        {
+            const auto* click = event->getIf<sf::Event::MouseButtonPressed>();
+            if (click && click->button == sf::Mouse::Button::Left && closeRect.contains(sf::Vector2f(click->position)))
+            {
+                // The main thread is mid-load and can't be stopped cleanly:
+                // end the process now. Nothing has been edited yet, so
+                // nothing is lost.
+                MLOG("Editor closed from the splash screen");
+                std::quick_exit(0);
+            }
+        }
+
+        const float seconds = clock.getElapsedTime().asSeconds();
+        drawFrame(frameClock.restart().asSeconds(), 1.0f - seconds / SPLASH_FADE_S);   // fade in
     }
 
+    // Ready: let the bar reach the end, then fade out.
+    if (splashWindow.isOpen())
+    {
+        shownProgress = std::max(shownProgress, 0.98f);
+        sf::Clock fadeOut;
+        while (fadeOut.getElapsedTime().asSeconds() < SPLASH_FADE_S)
+        {
+            while (splashWindow.pollEvent()) {}
+            drawFrame(frameClock.restart().asSeconds(), fadeOut.getElapsedTime().asSeconds() / SPLASH_FADE_S);
+        }
+    }
 
     splashWindow.close();
 }
@@ -401,8 +602,14 @@ void MEditorApplication::loadPrerequisites()
     // Project folder + engine install (meteor_assets/), project templates,
     // __PROJECT_NAME__. Must happen before the first refresh.
     projectManager.applyToAssetManager(*assetManagerRef);
+
+    // Assets are most of the startup: 10% .. 75% of the splash bar.
+    assetManagerRef->setRefreshProgressCallback([this](float done) { splashProgress = 0.10f + 0.65f * done; });
     assetManagerRef->refresh();
+    assetManagerRef->setRefreshProgressCallback(nullptr);
+
     pipelineManager->init(); // manual init
+    splashProgress = 0.82f;
     pipelineManager->getPipeline()->addStage<MGizmoStage>();
     pipelineManager->getPipeline()->addStage<MUIRenderStage>();   // game UI during Play, over gizmos
 
@@ -433,6 +640,7 @@ void MEditorApplication::loadPrerequisites()
 
     if (simulationManagerSubsystem)
         simulationManagerSubsystem->init();
+    splashProgress = 0.90f;
 }
 
 bool MEditorApplication::canStartSimulation(SString& outReason) const

@@ -12,7 +12,7 @@
 //       <folder path="assets/"/>
 //     </assetFolders>
 //     <startupScene path="assets/scenes/main.scml"/>
-//     <publish version="1.0.0" publisher="" outputDirectory="" maxPakSizeMB="512"/>
+//     <publish version="1.0.0" buildNumber="1" publisher="" outputDirectory="" maxPakSizeMB="512"/>
 //   </project>
 //
 // Only `name` is required. Missing values fall back to the defaults below,
@@ -39,8 +39,10 @@ struct SProjectDescriptor
     std::vector<SString> assetFolders = { "assets/" };   // relative to the project root
     SString              startupScene;   // asset path, optional
 
-    // Publish settings, remembered by the editor's Publish Game dialog.
+    // Product / publish settings: edited in Project Settings > Product and in
+    // the Publish Game dialog (each writes back here).
     SString              version = "1.0.0";
+    int                  buildNumber = 1;
     SString              publisher;
     SString              publishOutputDirectory;
     int                  maxPakSizeMB = 512;

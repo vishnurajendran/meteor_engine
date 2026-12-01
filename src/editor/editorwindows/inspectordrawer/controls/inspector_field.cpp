@@ -36,6 +36,7 @@ namespace
         float contentMaxX;  // window content region max x to restore
     };
     std::vector<SFieldRow> gRowStack;
+    std::vector<ImGuiWindow*> gLayoutRoots;   // pushLayoutRoot; empty = RootWindow
     float                  gNextTrailingWidth = 0.0f;
 
     ImU32 lineColor()
@@ -238,10 +239,45 @@ namespace MInspectorField
 {
     float getValueColumnX()
     {
-        // Measured against the top-level window, so every row lines up.
-        const ImGuiWindow* root  = ImGui::GetCurrentWindow()->RootWindow;
+        // Measured against the top-level window (or the pushed layout root),
+        // so every row lines up.
+        const ImGuiWindow* root  = gLayoutRoots.empty() ? ImGui::GetCurrentWindow()->RootWindow : gLayoutRoots.back();
         const float        width = root->WorkRect.GetWidth();
         return root->WorkRect.Min.x + std::clamp(width * LABEL_FRACTION, LABEL_MIN_WIDTH, LABEL_MAX_WIDTH);
+    }
+
+    bool ColorSwatch(const char* id, float* rgba, bool alpha)
+    {
+        ImGui::PushID(id);
+
+        const ImVec4 color(rgba[0], rgba[1], rgba[2], alpha ? rgba[3] : 1.0f);
+        if (ImGui::ColorButton("##swatch", color, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaPreview,
+                               ImVec2(ImGui::GetContentRegionAvail().x, 20.0f)))
+            ImGui::OpenPopup("##picker");
+
+        bool changed = false;
+        if (ImGui::BeginPopup("##picker"))
+        {
+            const ImGuiColorEditFlags flags =
+                ImGuiColorEditFlags_Float | ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_DisplayHex;
+            changed = alpha ? ImGui::ColorPicker4("##colour", rgba, flags | ImGuiColorEditFlags_AlphaBar)
+                            : ImGui::ColorPicker3("##colour", rgba, flags);
+            ImGui::EndPopup();
+        }
+
+        ImGui::PopID();
+        return changed;
+    }
+
+    void pushLayoutRoot()
+    {
+        gLayoutRoots.push_back(ImGui::GetCurrentWindow());
+    }
+
+    void popLayoutRoot()
+    {
+        if (!gLayoutRoots.empty())
+            gLayoutRoots.pop_back();
     }
 
     void beginField(const char* label, const char* tooltip)

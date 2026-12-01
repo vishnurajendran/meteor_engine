@@ -89,6 +89,9 @@ private:
 
     MObjectPtr<MImGuiWindow> window = nullptr;
     std::atomic<bool> splashShowing = true;
+    // Startup progress for the splash screen's bar, 0..1. Set by the loading
+    // (main) thread, read by the splash thread.
+    std::atomic<float> splashProgress = 0.0f;
 
     float physicsAccumulator = 0.0f;  // seconds carried over between frames
     EEditorSimulationState simulationState = EEditorSimulationState::Stopped;

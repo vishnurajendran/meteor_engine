@@ -4,13 +4,16 @@
 
 #ifndef QUITEDITOR_H
 #define QUITEDITOR_H
+#include <limits>
 #include "editor/window/menubar/menubaritem.h"
 
 
 class MQuitEditorMenubarItem : public MMenubarItem {
     DEFINE_OBJECT_SUBCLASS(MQuitEditorMenubarItem)
 public:
-    [[nodiscard]] int getPriority() const override { return MMenubarItem::MENU_PRIORITY_BASE_FILE + 49; };
+    // Always the last item in File, whatever else is added there (windows
+    // registered under File/ get priorities in the thousands).
+    [[nodiscard]] int getPriority() const override { return std::numeric_limits<int>::max(); };
     [[nodiscard]] SString getPath() const override;
     void onSelect() override;
 private:

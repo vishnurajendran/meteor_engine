@@ -244,12 +244,12 @@ void MPlayerApplication::initialise() {
     //     fullscreen). Next to the executable in a published game.
     MEngineStatics::loadSettings<MEngineSettings>({
         .engineSettingsPath       = SString(),   // defaults; filled in below, never saved
-        .physicsLayerSettingsPath = package ? SString() : DEFAULT_PHYSICS_SETTINGS_PATH
+        .physicsSettingsPath = package ? SString() : DEFAULT_PHYSICS_SETTINGS_PATH
     });
     if (package)
     {
         const auto& embedded = package->manifest().getSettings();
-        MEngineStatics::loadPhysicsLayersFromXml(embedded.physicsLayersXml);
+        MEngineStatics::loadPhysicsSettingsFromXml(embedded.physicsSettingsXml);
         MEngineStatics::applyProjectSettingsFromXml(embedded.engineSettingsXml);
     }
     else

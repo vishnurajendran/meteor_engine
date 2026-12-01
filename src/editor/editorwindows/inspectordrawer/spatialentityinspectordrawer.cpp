@@ -10,6 +10,7 @@
 #include "core/engine/composition/composition_asset.h"
 #include "core/engine/composition/composition_utility.h"
 #include "editor/app/editorapplication.h"
+#include "editor/editorwindows/inspectordrawer/controls/field_drawer.h"
 #include "editor/editorwindows/inspectordrawer/controls/inspector_field.h"
 
 #include "imgui.h"
@@ -33,18 +34,7 @@
 //           "loop"           -> "Loop"
 static std::string formatDisplayName(const std::string& raw)
 {
-    if (raw.empty()) return raw;
-
-    std::string result;
-    result += static_cast<char>(std::toupper(raw[0]));
-
-    for (size_t i = 1; i < raw.size(); ++i)
-    {
-        if (std::isupper(raw[i]) && i > 0 && std::islower(raw[i - 1]))
-            result += ' ';
-        result += raw[i];
-    }
-    return result;
+    return SFieldDrawer::displayName(raw);
 }
 
 // Strips the leading "M" prefix (when followed by an uppercase letter)
@@ -66,74 +56,6 @@ static std::string formatTypeName(const char* raw)
     }
     return result;
 }
-
-// ---------------------------------------------------------------------------
-// Supported-type dispatch map (built once, never modified)
-// ---------------------------------------------------------------------------
-
-const std::unordered_map<std::type_index, MSpatialEntityInspectorDrawer::FieldDrawFn>
-MSpatialEntityInspectorDrawer::fieldDrawerMap =
-{
-    { std::type_index(typeid(Field<float>)), [](MSpatialEntityInspectorDrawer*, FieldBase* f) -> bool {
-        auto* tf = static_cast<Field<float>*>(f);
-        float val = tf->get();
-        if (MInspectorField::DragFloat("##v", &val, 0.01f, 0.0f, 0.0f, "%.3f")) {
-            tf->set(val);
-            return true;
-        }
-        return false;
-    }},
-
-    { std::type_index(typeid(Field<int>)), [](MSpatialEntityInspectorDrawer*, FieldBase* f) -> bool {
-        auto* tf = static_cast<Field<int>*>(f);
-        int val = tf->get();
-        if (MInspectorField::DragInt("##v", &val)) {
-            tf->set(val);
-            return true;
-        }
-        return false;
-    }},
-
-    { std::type_index(typeid(Field<bool>)), [](MSpatialEntityInspectorDrawer*, FieldBase* f) -> bool {
-        auto* tf = static_cast<Field<bool>*>(f);
-        bool val = tf->get();
-        if (ImGui::Checkbox("##v", &val)) {
-            tf->set(val);
-            return true;
-        }
-        return false;
-    }},
-
-    { std::type_index(typeid(Field<std::string>)), [](MSpatialEntityInspectorDrawer*, FieldBase* f) -> bool {
-        auto* tf = static_cast<Field<std::string>*>(f);
-        std::string val = tf->get();
-        if (ImGui::InputText("##v", &val)) {
-            tf->set(val);
-            return true;
-        }
-        return false;
-    }},
-
-    { std::type_index(typeid(Field<SVector3>)), [](MSpatialEntityInspectorDrawer* drawer, FieldBase* f) -> bool {
-        auto* tf = static_cast<Field<SVector3>*>(f);
-        SVector3 val = tf->get();
-        if (drawer->drawXYZComponent(SString(formatDisplayName(f->name)), val)) {
-            tf->set(val);
-            return true;
-        }
-        return false;
-    }},
-
-    { std::type_index(typeid(Field<SVector2>)), [](MSpatialEntityInspectorDrawer* drawer, FieldBase* f) -> bool {
-        auto* tf = static_cast<Field<SVector2>*>(f);
-        SVector2 val = tf->get();
-        if (drawer->drawXYComponent(SString(formatDisplayName(f->name)), val)) {
-            tf->set(val);
-            return true;
-        }
-        return false;
-    }},
-};
 
 // ---------------------------------------------------------------------------
 // Construction
@@ -326,7 +248,7 @@ void MSpatialEntityInspectorDrawer::drawFields(MSpatialEntity* target)
     // Skip the section entirely when none of the fields have a drawer (e.g.
     // only internal/unsupported types), so it doesn't show an empty header.
     const bool anyDrawable = std::any_of(fields.begin(), fields.end(), [](FieldBase* f) {
-        return fieldDrawerMap.count(std::type_index(typeid(*f))) > 0;
+        return SFieldDrawer::canDraw(f);
     });
     if (!anyDrawable)
         return;
@@ -338,32 +260,9 @@ void MSpatialEntityInspectorDrawer::drawFields(MSpatialEntity* target)
 
     for (auto* f : fields)
     {
+        // Unsupported types draw nothing.
         ImGui::PushID(f);
-
-        const std::type_index tid(typeid(*f));
-        auto it = fieldDrawerMap.find(tid);
-
-        if (it != fieldDrawerMap.end())
-        {
-            // Vector drawers lay out their own field row (label + axes).
-            const bool isVector =
-                tid == std::type_index(typeid(Field<SVector3>)) ||
-                tid == std::type_index(typeid(Field<SVector2>));
-
-            if (isVector)
-            {
-                it->second(this, f);
-            }
-            else
-            {
-                START_FIELD_DRAW(formatDisplayName(f->name))
-                    it->second(this, f);
-                END_FIELD_DRAW()
-            }
-        }
-        // Unsupported types are silently skipped. Add an else branch here
-        // if you want a visible placeholder (e.g. a grayed-out label).
-
+        SFieldDrawer::draw(f);
         ImGui::PopID();
     }
 }
@@ -557,22 +456,7 @@ bool MSpatialEntityInspectorDrawer::drawLightIntensityAndColor(float& intensity,
 void MSpatialEntityInspectorDrawer::drawColoredBoxOverLabel(const char* label,
                                                             ImVec4 boxColor,
                                                             float boxWidth) {
-    const float  frameH  = ImGui::GetFrameHeight();
-    ImDrawList*  dl      = ImGui::GetWindowDrawList();
-    ImVec2       pos     = ImGui::GetCursorScreenPos();
-    ImU32        col32   = ImGui::ColorConvertFloat4ToU32(boxColor);
-
-    dl->AddRectFilled(pos,
-                      ImVec2(pos.x + boxWidth, pos.y + frameH),
-                      col32,
-                      0.0f);
-
-    ImVec2 textSize = ImGui::CalcTextSize(label);
-    ImVec2 textPos  = ImVec2(pos.x + (boxWidth  - textSize.x) * 0.5f,
-                             pos.y + (frameH - textSize.y) * 0.5f);
-    dl->AddText(textPos, IM_COL32_WHITE, label);
-
-    ImGui::Dummy(ImVec2(boxWidth, frameH));
+    SFieldDrawer::drawLabelBox(label, boxColor, boxWidth);
 }
 
 bool MSpatialEntityInspectorDrawer::drawTextField(const SString& label, SString& text) {
@@ -647,34 +531,7 @@ void MSpatialEntityInspectorDrawer::drawTransformField(MSpatialEntity* target)
 }
 
 bool MSpatialEntityInspectorDrawer::drawAxisRow(const SString& label, float* components, int count) {
-    static constexpr const char* kBadges[] = { "X", "Y", "Z" };
-    static const ImVec4 kColors[] = {
-        ImVec4(0.75f, 0.12f, 0.12f, 1.0f),
-        ImVec4(0.12f, 0.65f, 0.12f, 1.0f),
-        ImVec4(0.12f, 0.25f, 0.75f, 1.0f),
-    };
-
-    bool changed = false;
-    START_FIELD_DRAW(label.c_str())
-        // Split the value column evenly between the axes.
-        const float gap    = ImGui::GetStyle().ItemInnerSpacing.x;
-        const float badgeW = ImGui::GetFrameHeight();
-        const float cellW  = (ImGui::GetContentRegionAvail().x - gap * (count - 1)) / count;
-
-        for (int i = 0; i < count; ++i)
-        {
-            if (i > 0)
-                ImGui::SameLine(0.0f, gap);
-            ImGui::PushID(i);
-            drawColoredBoxOverLabel(kBadges[i], kColors[i], badgeW);
-            ImGui::SameLine(0.0f, 2.0f);
-            ImGui::SetNextItemWidth(std::max(cellW - badgeW - 2.0f, 1.0f));
-            if (MInspectorField::DragFloat("##v", &components[i], 0.1f, 0.0f, 0.0f, "%.2f"))
-                changed = true;
-            ImGui::PopID();
-        }
-    END_FIELD_DRAW()
-    return changed;
+    return SFieldDrawer::drawAxisRow(label, components, count);
 }
 
 bool MSpatialEntityInspectorDrawer::drawXYZComponent(const SString& label, SVector3& value) {

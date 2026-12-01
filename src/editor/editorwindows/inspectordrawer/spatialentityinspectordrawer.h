@@ -55,11 +55,6 @@ private:
     // Iterates target->getFields() and draws a widget for each supported type.
     void drawFields(MSpatialEntity* target);
 
-    // Per-type draw function. Receives the drawer (for access to helpers like
-    // drawXYZComponent) and the field to draw. Returns true if value changed.
-    using FieldDrawFn = std::function<bool(MSpatialEntityInspectorDrawer*, FieldBase*)>;
-    static const std::unordered_map<std::type_index, FieldDrawFn> fieldDrawerMap;
-
     // Persistent control for the script asset reference widget.
     // Filters to only accept MLuaScriptAsset via canAcceptAssetFuncCallback.
     MAssetReferenceControl* scriptRefControl = nullptr;

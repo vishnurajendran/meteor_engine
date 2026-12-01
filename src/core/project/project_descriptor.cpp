@@ -49,6 +49,7 @@ bool SProjectDescriptor::load(const std::filesystem::path& file)
     if (const auto publish = root.child("publish"))
     {
         version                = publish.attribute("version").as_string(version.c_str());
+        buildNumber            = publish.attribute("buildNumber").as_int(buildNumber);
         publisher              = publish.attribute("publisher").as_string();
         publishOutputDirectory = publish.attribute("outputDirectory").as_string();
         maxPakSizeMB           = publish.attribute("maxPakSizeMB").as_int(maxPakSizeMB);
@@ -79,6 +80,7 @@ bool SProjectDescriptor::save(const std::filesystem::path& file) const
 
     auto publish = root.append_child("publish");
     publish.append_attribute("version").set_value(version.c_str());
+    publish.append_attribute("buildNumber").set_value(buildNumber);
     publish.append_attribute("publisher").set_value(publisher.c_str());
     publish.append_attribute("outputDirectory").set_value(publishOutputDirectory.c_str());
     publish.append_attribute("maxPakSizeMB").set_value(maxPakSizeMB);

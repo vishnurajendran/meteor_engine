@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.26)
 
-project(meteor_engine)
+project(meteor_engine VERSION 0.1.0)
+
+# The engine version, in code as METEOR_ENGINE_VERSION (core/engine_version.h).
+# Bump it here.
+add_compile_definitions(METEOR_ENGINE_VERSION="${PROJECT_VERSION}")
 set(CMAKE_CXX_STANDARD 20)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/bin)
@@ -520,7 +524,7 @@ if (BUILD_EDITOR)
     )
     target_include_directories(${EDITOR_NAME} PRIVATE "${rmlui_SOURCE_DIR}/Backends")
     target_link_libraries(${EDITOR_NAME} PRIVATE diff_match_patch)   # undo history (editor only)
-    target_link_options(${EDITOR_NAME} PRIVATE "-Wl,--allow-multiple-definition")
+    target_link_options(${EDITOR_NAME} PRIVATE "-Wl,--allow-multiple-definition" "-mwindows")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -565,7 +569,7 @@ if (BUILD_PLAYER)
     )
     target_include_directories(${PLAYER_NAME} PRIVATE "${rmlui_SOURCE_DIR}/Backends")
 
-    target_link_options(${PLAYER_NAME} PRIVATE "-Wl,--allow-multiple-definition")
+    target_link_options(${PLAYER_NAME} PRIVATE "-Wl,--allow-multiple-definition" "-mwindows")
 endif()
 
 # ---------------------------------------------------------------------------

@@ -34,6 +34,9 @@ public:
     virtual void cleanup() override = 0;
     virtual void tick(float fixedDeltaTime) = 0;
 
+    // Gravity for every body, from now on (init reads MPhysicsSettings::gravity).
+    virtual void setGravity(const SVector3& gravity) = 0;
+
     // ---- Factory -----------------------------------------------------------
 
     virtual IBoxCollisionBody*    createBoxCollider(const SBoxPhysicsBodySettings& settings) = 0;
