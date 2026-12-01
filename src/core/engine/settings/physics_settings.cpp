@@ -1,15 +1,15 @@
 //
-// physics_layers_settings.cpp
+// physics_settings.cpp
 //
 
-#include "physics_layers_settings.h"
+#include "physics_settings.h"
 #include <sstream>
 
 // ---------------------------------------------------------------------------
 // Statics
 // ---------------------------------------------------------------------------
 
-SString MPhysicsLayersSettings::defaultRow()
+SString MPhysicsSettings::defaultRow()
 {
     // "1 1 1 1 ... 1" with 32 ones separated by spaces.
     SString row;
@@ -25,7 +25,7 @@ SString MPhysicsLayersSettings::defaultRow()
 // Construction
 // ---------------------------------------------------------------------------
 
-MPhysicsLayersSettings::MPhysicsLayersSettings()
+MPhysicsSettings::MPhysicsSettings()
 {
     // Layer names: 0 = Default, 1-31 = Unnamed_Layer_N
     std::vector<SString> names(32);
@@ -48,13 +48,13 @@ MPhysicsLayersSettings::MPhysicsLayersSettings()
 // Layer name queries
 // ---------------------------------------------------------------------------
 
-const SString& MPhysicsLayersSettings::getLayerName(unsigned int index) const
+const SString& MPhysicsSettings::getLayerName(unsigned int index) const
 {
     const auto& names = layerNames.get();
     return names[std::min(index, 31u)];
 }
 
-unsigned int MPhysicsLayersSettings::getIndexForName(const SString& name) const
+unsigned int MPhysicsSettings::getIndexForName(const SString& name) const
 {
     const auto& names = layerNames.get();
     for (unsigned int i = 0; i < static_cast<unsigned int>(names.size()); ++i)
@@ -66,7 +66,7 @@ unsigned int MPhysicsLayersSettings::getIndexForName(const SString& name) const
 // Collision matrix queries
 // ---------------------------------------------------------------------------
 
-bool MPhysicsLayersSettings::shouldLayersCollide(unsigned int layerA, unsigned int layerB) const
+bool MPhysicsSettings::shouldLayersCollide(unsigned int layerA, unsigned int layerB) const
 {
     layerA = std::min(layerA, 31u);
     layerB = std::min(layerB, 31u);
@@ -79,7 +79,50 @@ bool MPhysicsLayersSettings::shouldLayersCollide(unsigned int layerA, unsigned i
 // Serialisation hook
 // ---------------------------------------------------------------------------
 
-void MPhysicsLayersSettings::onDeserialise(const pugi::xml_node& /*node*/)
+void MPhysicsSettings::setLayerName(unsigned int index, const SString& name)
+{
+    if (index >= 32)
+        return;
+    auto names = layerNames.get();
+    if (names.size() < 32)
+        names.resize(32);
+    names[index] = name;
+    layerNames.set(std::move(names));
+}
+
+void MPhysicsSettings::setLayersCollide(unsigned int layerA, unsigned int layerB, bool collide)
+{
+    if (layerA >= 32 || layerB >= 32)
+        return;
+
+    auto rows = collisionMatrix.get();
+    while (rows.size() < 32)
+        rows.push_back(defaultRow());
+
+    // Rewrite one bit of a "1 0 1 ..." row.
+    const auto setBit = [](SString& row, unsigned int bit, bool value) {
+        std::vector<int> bits;
+        std::istringstream in(row.str());
+        int v = 0;
+        while (in >> v) bits.push_back(v != 0 ? 1 : 0);
+        bits.resize(32, 0);
+        bits[bit] = value ? 1 : 0;
+        std::string out;
+        for (size_t i = 0; i < bits.size(); ++i)
+        {
+            if (i > 0) out += ' ';
+            out += bits[i] ? '1' : '0';
+        }
+        row = SString(out);
+    };
+    setBit(rows[layerA], layerB, collide);
+    setBit(rows[layerB], layerA, collide);
+
+    collisionMatrix.set(std::move(rows));
+    rebuildParsedMasks();
+}
+
+void MPhysicsSettings::onDeserialise(const pugi::xml_node& /*node*/)
 {
     // Pad to 32 rows if the file had fewer (forward compat).
     auto rows = collisionMatrix.get();
@@ -95,7 +138,7 @@ void MPhysicsLayersSettings::onDeserialise(const pugi::xml_node& /*node*/)
 // Parsing
 // ---------------------------------------------------------------------------
 
-void MPhysicsLayersSettings::rebuildParsedMasks()
+void MPhysicsSettings::rebuildParsedMasks()
 {
     const auto& rows = collisionMatrix.get();
 

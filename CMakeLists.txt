@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.26)
 
-project(meteor_engine)
+project(meteor_engine VERSION 0.1.0)
+
+# The engine version, in code as METEOR_ENGINE_VERSION (core/engine_version.h).
+# Bump it here.
+add_compile_definitions(METEOR_ENGINE_VERSION="${PROJECT_VERSION}")
 set(CMAKE_CXX_STANDARD 20)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/bin)
@@ -128,6 +132,24 @@ target_include_directories(ImGuiFileDialog PUBLIC ${imgui_SOURCE_DIR})
 
 add_library(stb INTERFACE)
 target_include_directories(stb INTERFACE ${stb_SOURCE_DIR})
+
+# ---------------------------------------------------------------------------
+# diff-match-patch  (leutloff/diff-match-patch-cpp-stl, Apache-2.0)
+# ---------------------------------------------------------------------------
+# Header-only STL port of Google's diff-match-patch, used by the editor's undo
+# history to store entity edits as patches. SOURCE_SUBDIR points at a folder
+# that doesn't exist so FetchContent only downloads it: the repo's own
+# CMakeLists builds its test programs, which we don't want.
+FetchContent_Declare(
+        diff_match_patch
+        GIT_REPOSITORY https://github.com/leutloff/diff-match-patch-cpp-stl.git
+        GIT_TAG master
+        SOURCE_SUBDIR do-not-build
+)
+FetchContent_MakeAvailable(diff_match_patch)
+
+add_library(diff_match_patch INTERFACE)
+target_include_directories(diff_match_patch INTERFACE ${diff_match_patch_SOURCE_DIR})
 
 # ---------------------------------------------------------------------------
 # IMGUIZMO
@@ -501,7 +523,8 @@ if (BUILD_EDITOR)
             ${METEOR_RMLUI_DEBUGGER}   # the editor's UI debugger toggle; never in games
     )
     target_include_directories(${EDITOR_NAME} PRIVATE "${rmlui_SOURCE_DIR}/Backends")
-    target_link_options(${EDITOR_NAME} PRIVATE "-Wl,--allow-multiple-definition")
+    target_link_libraries(${EDITOR_NAME} PRIVATE diff_match_patch)   # undo history (editor only)
+    target_link_options(${EDITOR_NAME} PRIVATE "-Wl,--allow-multiple-definition" "-mwindows")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -546,7 +569,7 @@ if (BUILD_PLAYER)
     )
     target_include_directories(${PLAYER_NAME} PRIVATE "${rmlui_SOURCE_DIR}/Backends")
 
-    target_link_options(${PLAYER_NAME} PRIVATE "-Wl,--allow-multiple-definition")
+    target_link_options(${PLAYER_NAME} PRIVATE "-Wl,--allow-multiple-definition" "-mwindows")
 endif()
 
 # ---------------------------------------------------------------------------

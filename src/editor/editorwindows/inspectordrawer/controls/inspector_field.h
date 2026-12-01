@@ -64,6 +64,15 @@ namespace MInspectorField
     // Screen-space x where the value column starts in the current window.
     float getValueColumnX();
 
+    // The label column is measured from the top-level window, so rows in
+    // nested child boxes line up. A panel that sits beside other content (a
+    // settings page next to its tab list) makes itself the reference instead:
+    //     ImGui::BeginChild("##page");
+    //     MInspectorField::pushLayoutRoot();  ...rows...  MInspectorField::popLayoutRoot();
+    //     ImGui::EndChild();
+    void pushLayoutRoot();
+    void popLayoutRoot();
+
     // Gives the next field a third, fixed-width cell on the right (e.g. for a
     // reset button). Every row of a group should reserve it, used or not, so
     // the columns stay even. Inside the field, call trailingCell() to move
@@ -82,6 +91,11 @@ namespace MInspectorField
                  const char* format = "%d", ImGuiSliderFlags flags = 0);
     bool SliderFloat(const char* label, float* v, float min, float max,
                      const char* format = "%.3f", ImGuiSliderFlags flags = 0);
+
+    // A colour swatch filling the value column (like a material's colour
+    // property); clicking it opens a picker. `rgba` is 4 floats (3 when
+    // alpha is false). Returns true when the colour changed.
+    bool ColorSwatch(const char* id, float* rgba, bool alpha = true);
 
     // Square, frame-height "reset to default" button using the undo icon
     // (falls back to a "Reset" text button if the icon can't be loaded).

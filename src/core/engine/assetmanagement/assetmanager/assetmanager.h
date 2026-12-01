@@ -5,6 +5,7 @@
 #ifndef ASSETMANAGER_H
 #define ASSETMANAGER_H
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -57,6 +58,10 @@ public:
 
     virtual void refresh();
     virtual void init() override { };
+
+    // Called during refresh() with how far it is, 0..1 (e.g. for a loading
+    // screen). Empty by default; refresh() then skips counting the files.
+    void setRefreshProgressCallback(std::function<void(float)> callback) { refreshProgress = std::move(callback); }
     virtual void cleanup() override;
 
     // -- Asset source ------------------------------------------------------------
@@ -129,6 +134,7 @@ protected:
     bool hasMetaData(const SString& path);
 
 private:
+    std::function<void(float)>    refreshProgress;
     mutable std::mutex            assetSourceMutex;   // asset loads on other threads (audio streaming) read it
     std::shared_ptr<IAssetSource> assetSource;
 };

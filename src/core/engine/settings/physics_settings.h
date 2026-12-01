@@ -1,9 +1,9 @@
 //
-// physics_layers_settings.h
+// physics_settings.h
 //
 
-#ifndef PHYSICS_LAYERS_SETTINGS_H
-#define PHYSICS_LAYERS_SETTINGS_H
+#ifndef PHYSICS_SETTINGS_H
+#define PHYSICS_SETTINGS_H
 
 #include <cstdint>
 #include "core/object/object.h"
@@ -11,12 +11,16 @@
 #include "data/serialized_class_base.h"
 #include "core/utils/sstring.h"
 
-// MPhysicsLayersSettings stores the 32 physics layer name slots and the
-// collision matrix for the project. Saved as a standalone XML file
-// (e.g. project/settings/physics_layers.xml).
+// MPhysicsSettings stores the project's physics settings: gravity, the 32
+// physics layer name slots and the collision matrix. Saved as a standalone
+// XML file (project/.engine_data/settings/PhysicsSettings.xml).
+//
+// (Engine-side limits - tick rate, max bodies, allocator sizes - stay in
+// MEngineSettings.)
 //
 // XML format:
 //   <root>
+//     <gravity>0 -9.8 0</gravity>
 //     <layerNames>
 //       <item>Default</item>
 //       <item>Player</item>
@@ -36,16 +40,17 @@
 // stricter of the two directions being used.
 //
 // Default: all layers collide with all layers (all 1s).
-class MPhysicsLayersSettings : public SerializedClassBase, public MObject
+class MPhysicsSettings : public SerializedClassBase, public MObject
 {
-    DEFINE_OBJECT_SUBCLASS(MPhysicsLayersSettings)
+    DEFINE_OBJECT_SUBCLASS(MPhysicsSettings)
 
+    DECLARE_FIELD(gravity, SVector3, SVector3(0.0f, -9.8f, 0.0f))
     DECLARE_LIST_FIELD(layerNames,       SString, {})
     DECLARE_LIST_FIELD(collisionMatrix,  SString, {})
 
 public:
-    MPhysicsLayersSettings();
-    ~MPhysicsLayersSettings() override = default;
+    MPhysicsSettings();
+    ~MPhysicsSettings() override = default;
 
     // ---- Layer names -------------------------------------------------------
 
@@ -62,6 +67,13 @@ public:
     // Returns true if layerA and layerB should collide according to the matrix.
     [[nodiscard]] bool shouldLayersCollide(unsigned int layerA, unsigned int layerB) const;
 
+    // ---- Editing (settings window) -------------------------------------------
+
+    void setLayerName(unsigned int index, const SString& name);
+    // Sets both directions, keeping the matrix symmetric; the parsed masks
+    // (read live by the physics engine) are rebuilt.
+    void setLayersCollide(unsigned int layerA, unsigned int layerB, bool collide);
+
 protected:
     void onDeserialise(const pugi::xml_node& node) override;
 
@@ -77,4 +89,4 @@ private:
     uint32_t parsedMasks[32] = {};
 };
 
-#endif // PHYSICS_LAYERS_SETTINGS_H
+#endif // PHYSICS_SETTINGS_H

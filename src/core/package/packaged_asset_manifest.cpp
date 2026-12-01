@@ -109,7 +109,7 @@ bool SPackagedAssetManifest::load(const std::filesystem::path& file, SString& ou
                 break;
 
             case SECTION_SETTINGS:
-                s.str(settings.physicsLayersXml);
+                s.str(settings.physicsSettingsXml);
                 s.str(settings.engineSettingsXml);
                 break;
 
@@ -302,7 +302,7 @@ std::vector<uint8_t> SPackagedAssetManifest::serialise() const
     }
     {
         SByteWriter s;
-        s.str(settings.physicsLayersXml);
+        s.str(settings.physicsSettingsXml);
         s.str(settings.engineSettingsXml);
         w.section(SECTION_SETTINGS, s);
     }

@@ -54,7 +54,7 @@ void MOpenSceneMenubarItem::drawPopup()
         config.countSelectionMax = 1;
         config.flags             = ImGuiFileDialogFlags_Modal;
 
-        ImGuiFileDialog::Instance()->OpenDialog(
+        ImGuiFileDialog::Instance()->openDialog(
             DIALOG_KEY,
             "Open Scene",
             ".scml",
@@ -69,13 +69,13 @@ void MOpenSceneMenubarItem::drawPopup()
     ImVec2 maxSize = io.DisplaySize;
     ImVec2 minSize = { maxSize.x * 0.5f, maxSize.y * 0.5f };
 
-    if (ImGuiFileDialog::Instance()->Display(DIALOG_KEY,
+    if (ImGuiFileDialog::Instance()->display(DIALOG_KEY,
                                               ImGuiWindowFlags_NoCollapse,
                                               minSize, maxSize))
     {
-        if (ImGuiFileDialog::Instance()->IsOk())
+        if (ImGuiFileDialog::Instance()->isOk())
         {
-            std::string path = ImGuiFileDialog::Instance()->GetFilePathName();
+            std::string path = ImGuiFileDialog::Instance()->getFilePathName();
 
             // Normalize Windows backslashes → forward slashes
             for (char& c : path)
@@ -99,7 +99,7 @@ void MOpenSceneMenubarItem::drawPopup()
             if (!path.empty())
                 MSceneIO::loadScene(path.c_str());
         }
-        ImGuiFileDialog::Instance()->Close();
+        ImGuiFileDialog::Instance()->close();
     }
 
     ImGui::PopStyleColor();

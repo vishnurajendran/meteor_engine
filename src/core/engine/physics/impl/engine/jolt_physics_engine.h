@@ -38,6 +38,7 @@ public:
     void init()    override;
     void cleanup() override;
     void tick(float fixedDeltaTime) override;
+    void setGravity(const SVector3& gravity) override;
     bool canTick() override { return allowTick; }
 
     void releaseAllBodies();

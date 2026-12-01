@@ -47,6 +47,10 @@ public:
     SCRIPT_BIND_FUNC()
     bool isDirty() const { return dirty; }
 
+    // Editor undo only: an entity rebuilt by undoing its delete takes back
+    // its old GUID, so history entries recorded against it still find it.
+    void internal_setGUID(const SString& newGuid) { guid = newGuid; }
+
 protected:
     SString guid;
     SString name;

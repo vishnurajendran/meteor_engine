@@ -26,7 +26,7 @@ class MEngineSettings : public SerializedClassBase, public MObject {
     DECLARE_FIELD(numPhysicsBodyMutexes, int, 0); // no-limit
     DECLARE_FIELD(maxPhysicsBodyPairs, int, 1024);
     DECLARE_FIELD(maxPhysicsContactConstraints, int, 1024);
-    DECLARE_FIELD(gravity, SVector3, SVector3(0.0f, -9.8f, 0.0f));
+    // Gravity is a project setting: MPhysicsSettings::gravity.
 };
 
 

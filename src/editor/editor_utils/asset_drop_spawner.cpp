@@ -19,6 +19,7 @@
 #include "core/utils/fileio.h"
 #include "core/utils/logger.h"
 #include "editor/app/editorapplication.h"
+#include "editor/editor_utils/editor_utility_subsystem.h"
 
 namespace
 {
@@ -59,6 +60,11 @@ MSpatialEntity* MAssetDropSpawner::spawn(const SString& assetId)
     auto* am = assetManager();
     if (!am || !hasActiveScene())
         return nullptr;
+
+    // Records the spawned entity. Callers that place it afterwards (drop on a
+    // hierarchy row, raycast position) needn't record anything: an undo takes
+    // the entity's state at that moment.
+    UNDO_SCOPE("Add from Asset");
 
     MSpatialEntity* entity = nullptr;
 

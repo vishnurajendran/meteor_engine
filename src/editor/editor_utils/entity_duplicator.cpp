@@ -17,6 +17,7 @@
 #include "core/engine/scene/scenemanager.h"
 #include "core/utils/logger.h"
 #include "editor/app/editorapplication.h"
+#include "editor/editor_utils/editor_utility_subsystem.h"
 
 namespace
 {
@@ -215,6 +216,8 @@ MSpatialEntity* MEntityDuplicator::duplicate(MSpatialEntity* source)
     const SString text = serialiseToText(source);
     if (text.empty())
         return nullptr;
+
+    UNDO_SCOPE(SString("Duplicate ") + source->getName());   // records the copy
 
     MSpatialEntity* parent = source->getParent();
     int index = 0;

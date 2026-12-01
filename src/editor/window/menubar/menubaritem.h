@@ -26,6 +26,22 @@ public:
     // Override to show a check mark next to the item (e.g. an open window).
     [[nodiscard]] virtual bool isChecked() const { return false; }
 
+    // Override to label the item with something that changes (e.g. "Undo
+    // Delete Cube"). Empty (the default) uses the last part of getPath().
+    [[nodiscard]] virtual SString getTitle() const { return SString(""); }
+
+    // Override to grey the item out when it can't do anything. Only affects
+    // the menu: a shortcut still calls onSelect, which should cope.
+    [[nodiscard]] virtual bool isEnabled() const { return true; }
+
+    // Runs onSelect inside an undo scope named after the item, so whatever it
+    // changes is one undo step and entities it creates are recorded. The menu
+    // bar, context menus and the shortcut listener call this, not onSelect.
+    void select();
+
+    // False for items that must not run inside an undo scope (Undo, Redo).
+    [[nodiscard]] virtual bool recordsUndo() const { return true; }
+
 public:
     static constexpr int PRIORITY_HIGHEST = -999;
     static constexpr int PRIORITY_REGULAR = 0;

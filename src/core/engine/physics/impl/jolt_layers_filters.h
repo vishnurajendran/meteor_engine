@@ -60,7 +60,7 @@ class MObjectLayerPairFilterImpl : public ObjectLayerPairFilter
 public:
     // Call from MJoltPhysicsEngine::init after loading physics layers.
     // `masks` points to the 32-element uint32_t array owned by
-    // MPhysicsLayersSettings. The pointer remains valid for the engine lifetime.
+    // MPhysicsSettings. The pointer remains valid for the engine lifetime.
     void setCollisionMasks(const uint32_t* masks) { collisionMasks = masks; }
 
     [[nodiscard]] bool ShouldCollide(ObjectLayer inObject1, ObjectLayer inObject2) const override

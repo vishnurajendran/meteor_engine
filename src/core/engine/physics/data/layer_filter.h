@@ -9,7 +9,7 @@
 
 // SLayerFilter wraps a 32-bit bitmask where bit N means "include layer N".
 //
-// Layer indices map to names via MEngineStatics::getPhysicsLayers():
+// Layer indices map to names via MEngineStatics::getPhysicsSettings():
 //   0 = "Default"      (all physics entities use this by default)
 //   1 = "Unnamed_Layer_1" ... 31 = "Unnamed_Layer_31"
 //
@@ -39,7 +39,7 @@ public:
     // fit — passing 32 is equivalent to passing 0.
     void addLayerIndex(unsigned int index) { mask |= (1u << (index & 31u)); }
 
-    // Adds a layer by name. Requires MEngineStatics::getPhysicsLayers() to
+    // Adds a layer by name. Requires MEngineStatics::getPhysicsSettings() to
     // return a valid asset. Silently does nothing if the asset is not loaded.
     void addLayerByName(const SString& layerName);
 

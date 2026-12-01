@@ -39,12 +39,14 @@ void MMenubarTreeNode::renderMenubar() const
     if (itemInstance != nullptr)
     {
         // Pass the shortcut display text so ImGui right-aligns it in the menu.
-        const std::string hint = itemInstance->getShortcut().getDisplayText();
-        if (ImGui::MenuItem(menuTreeNodeTitle.c_str(),
+        const std::string hint  = itemInstance->getShortcut().getDisplayText();
+        const SString     title = itemInstance->getTitle();
+        if (ImGui::MenuItem(title.empty() ? menuTreeNodeTitle.c_str() : title.c_str(),
                             hint.empty() ? nullptr : hint.c_str(),
-                            itemInstance->isChecked()))
+                            itemInstance->isChecked(),
+                            itemInstance->isEnabled()))
         {
-            itemInstance->onSelect();
+            itemInstance->select();
         }
     }
     else if (!children.empty())
@@ -163,11 +165,14 @@ void MMenubarTreeNode::renderAsContextMenu() const
 
         if (child->itemInstance != nullptr)
         {
-            const std::string hint = child->itemInstance->getShortcut().getDisplayText();
-            if (ImGui::MenuItem(child->menuTreeNodeTitle.c_str(),
-                                hint.empty() ? nullptr : hint.c_str()))
+            const std::string hint  = child->itemInstance->getShortcut().getDisplayText();
+            const SString     title = child->itemInstance->getTitle();
+            if (ImGui::MenuItem(title.empty() ? child->menuTreeNodeTitle.c_str() : title.c_str(),
+                                hint.empty() ? nullptr : hint.c_str(),
+                                false,
+                                child->itemInstance->isEnabled()))
             {
-                child->itemInstance->onSelect();
+                child->itemInstance->select();
             }
         }
         else if (!child->children.empty())

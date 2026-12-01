@@ -47,7 +47,7 @@ static void openSaveDialog(const char* dialogKey, const SString& suggestedName =
     config.flags             = ImGuiFileDialogFlags_Modal
                              | ImGuiFileDialogFlags_ConfirmOverwrite;
 
-    ImGuiFileDialog::Instance()->OpenDialog(dialogKey, "Save Scene As", ".scml", config);
+    ImGuiFileDialog::Instance()->openDialog(dialogKey, "Save Scene As", ".scml", config);
 }
 
 static bool drawSaveDialog(const char* dialogKey)
@@ -59,14 +59,14 @@ static bool drawSaveDialog(const char* dialogKey)
     ImVec2 minSize = { maxSize.x * 0.5f, maxSize.y * 0.5f };
     bool saved     = false;
 
-    if (ImGuiFileDialog::Instance()->Display(dialogKey,
+    if (ImGuiFileDialog::Instance()->display(dialogKey,
                                               ImGuiWindowFlags_NoCollapse,
                                               minSize, maxSize))
     {
-        if (ImGuiFileDialog::Instance()->IsOk())
+        if (ImGuiFileDialog::Instance()->isOk())
         {
             std::string path = toRelativePath(
-                ImGuiFileDialog::Instance()->GetFilePathName());
+                ImGuiFileDialog::Instance()->getFilePathName());
 
             if (!path.empty())
             {
@@ -80,7 +80,7 @@ static bool drawSaveDialog(const char* dialogKey)
                 }
             }
         }
-        ImGuiFileDialog::Instance()->Close();
+        ImGuiFileDialog::Instance()->close();
     }
 
     ImGui::PopStyleColor();

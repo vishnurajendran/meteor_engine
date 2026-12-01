@@ -73,8 +73,9 @@ void MJoltPhysicsEngine::init()
         numBodyMutexes        = static_cast<unsigned int>(settings->numPhysicsBodyMutexes.get());
         maxBodyPairs          = static_cast<unsigned int>(settings->maxPhysicsBodyPairs.get());
         maxContactConstraints = static_cast<unsigned int>(settings->maxPhysicsContactConstraints.get());
-        gravity               = settings->gravity.get();
     }
+    if (const auto* physicsSettings = MEngineStatics::getPhysicsSettings())
+        gravity = physicsSettings->gravity.get();
 
     MLOG(SString::format("Using settings: alloc {0}", maxTempAllocs));
 
@@ -93,9 +94,9 @@ void MJoltPhysicsEngine::init()
 
     // Wire the collision matrix from the physics layers asset to the pair filter.
     // If no asset is loaded, the pair filter falls back to "everything collides".
-    auto* physicsLayers = MEngineStatics::getPhysicsLayers();
-    if (physicsLayers)
-        objVsObjLayerFilter.setCollisionMasks(physicsLayers->getParsedCollisionMasks());
+    auto* physicsSettings = MEngineStatics::getPhysicsSettings();
+    if (physicsSettings)
+        objVsObjLayerFilter.setCollisionMasks(physicsSettings->getParsedCollisionMasks());
 
     MLOG("MJoltPhysicsEngine:: Initialized Physics engine");
     allowTick = true;
@@ -132,6 +133,11 @@ void MJoltPhysicsEngine::releaseAllBodies()
         bodyInterface->DestroyBody(bodyId);
     }
     bodies.clear();
+}
+
+void MJoltPhysicsEngine::setGravity(const SVector3& gravity)
+{
+    physicsSystem.SetGravity({ gravity.x, gravity.y, gravity.z });
 }
 
 void MJoltPhysicsEngine::tick(float fixedDeltaTime)

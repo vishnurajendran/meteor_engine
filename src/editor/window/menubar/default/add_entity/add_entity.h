@@ -46,7 +46,7 @@ private:
 class ClassName : public MMenubarItem { \
 public: \
 [[nodiscard]] int     getPriority() const override { return PRIORITY_REGULAR + 3; } \
-[[nodiscard]] SString getPath()     const override { return "Add/Meshes/Primitives/" ItemName; } \
+[[nodiscard]] SString getPath()     const override { return "Add/3D Object/Primitives/" ItemName; } \
 void onSelect() override; \
 private: \
 static bool registered; \

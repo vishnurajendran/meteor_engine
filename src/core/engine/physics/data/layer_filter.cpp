@@ -7,7 +7,7 @@
 
 void SLayerFilter::addLayerByName(const SString& layerName)
 {
-    const auto* layers = MEngineStatics::getPhysicsLayers();
+    const auto* layers = MEngineStatics::getPhysicsSettings();
     if (!layers)
     {
         MWARN("SLayerFilter::addLayerByName - physics layers asset not loaded; ignoring");
@@ -18,7 +18,7 @@ void SLayerFilter::addLayerByName(const SString& layerName)
 
 SLayerFilter SLayerFilter::createFromName(const SString& layerName)
 {
-    const auto* layers = MEngineStatics::getPhysicsLayers();
+    const auto* layers = MEngineStatics::getPhysicsSettings();
     if (!layers)
     {
         MWARN("SLayerFilter::createFromName - physics layers asset not loaded; returning Default layer filter");

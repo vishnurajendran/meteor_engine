@@ -34,6 +34,7 @@ namespace
     char outputBuffer[1024]   = {};
     char nameBuffer[256]      = {};
     char versionBuffer[64]    = {};
+    int  buildNumber          = 1;
     char publisherBuffer[256] = {};
     int  maxPakSizeMB         = 512;
     bool saveSceneFirst       = true;
@@ -123,6 +124,7 @@ void MPublishGameMenubarItem::loadSettingsFromProject()
     copyToBuffer(outputBuffer,    sizeof(outputBuffer),    d.publishOutputDirectory.empty() ? SString("Builds") : d.publishOutputDirectory);
     copyToBuffer(nameBuffer,      sizeof(nameBuffer),      d.name);
     copyToBuffer(versionBuffer,   sizeof(versionBuffer),   d.version);
+    buildNumber = d.buildNumber;
     copyToBuffer(publisherBuffer, sizeof(publisherBuffer), d.publisher);
     maxPakSizeMB = d.maxPakSizeMB > 0 ? d.maxPakSizeMB : 512;
 
@@ -173,7 +175,7 @@ void MPublishGameMenubarItem::drawSettingsDialog()
         config.countSelectionMax = 1;
         config.flags             = ImGuiFileDialogFlags_Modal;
         // A null filter makes this a folder picker.
-        ImGuiFileDialog::Instance()->OpenDialog(FOLDER_DIALOG, "Choose Output Folder", nullptr, config);
+        ImGuiFileDialog::Instance()->openDialog(FOLDER_DIALOG, "Choose Output Folder", nullptr, config);
     }
     ImGui::TextDisabled("Relative paths are inside the project folder. The previous build there is replaced.");
 
@@ -184,6 +186,9 @@ void MPublishGameMenubarItem::drawSettingsDialog()
     ImGui::InputText("##pg_name", nameBuffer, sizeof(nameBuffer));
     labelledRow("Version");
     ImGui::InputText("##pg_version", versionBuffer, sizeof(versionBuffer));
+    labelledRow("Build number");
+    if (ImGui::InputInt("##pg_build", &buildNumber))
+        buildNumber = std::max(buildNumber, 0);
     labelledRow("Publisher");
     ImGui::InputText("##pg_publisher", publisherBuffer, sizeof(publisherBuffer));
 
@@ -239,12 +244,12 @@ void MPublishGameMenubarItem::drawSettingsDialog()
         ImGui::CloseCurrentPopup();
 
     // Folder picker, drawn on top of this dialog.
-    if (ImGuiFileDialog::Instance()->Display(FOLDER_DIALOG, ImGuiWindowFlags_NoCollapse,
+    if (ImGuiFileDialog::Instance()->display(FOLDER_DIALOG, ImGuiWindowFlags_NoCollapse,
                                              ImVec2(600, 400), ImGui::GetIO().DisplaySize))
     {
-        if (ImGuiFileDialog::Instance()->IsOk())
-            copyToBuffer(outputBuffer, sizeof(outputBuffer), SString(ImGuiFileDialog::Instance()->GetCurrentPath()));
-        ImGuiFileDialog::Instance()->Close();
+        if (ImGuiFileDialog::Instance()->isOk())
+            copyToBuffer(outputBuffer, sizeof(outputBuffer), SString(ImGuiFileDialog::Instance()->getCurrentPath()));
+        ImGuiFileDialog::Instance()->close();
     }
 
     ImGui::EndPopup();
@@ -273,9 +278,12 @@ bool MPublishGameMenubarItem::startPublish()
 
     // Remember the settings in the .mtproj. The startup scene chosen here is
     // the project's startup scene.
+    // Same values as Project Settings > Product.
     auto& d = app->getProjectManager().getMutableDescriptor();
+    d.name                   = settings.gameName;
     d.publishOutputDirectory = settings.outputDirectory;
     d.version                = settings.version;
+    d.buildNumber            = buildNumber;
     d.publisher              = settings.publisher;
     d.maxPakSizeMB           = maxPakSizeMB;
     d.startupScene           = settings.startupScenePath;

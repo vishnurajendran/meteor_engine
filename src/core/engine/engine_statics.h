@@ -9,14 +9,14 @@
 #include "core/utils/fileio.h"
 #include "core/utils/logger.h"
 #include "settings/engine_settings.h"
-#include "settings/physics_layers_settings.h"
+#include "settings/physics_settings.h"
 #include "settings/player_settings.h"
 #include "core/memory/mnew.h"
 
 struct SSettingsPaths
 {
     SString engineSettingsPath;
-    SString physicsLayerSettingsPath;
+    SString physicsSettingsPath;
 };
 
 class MEngineStatics : public MObject {
@@ -46,24 +46,31 @@ private:
             MWARN(SString::format("MEngineStatics:: Failed to load engine settings file: {0}", path));
     }
 
-    // Loads (or reloads) the physics layers asset from `path`. Creates a fresh
-    // asset with default names if the file does not exist yet - the asset is
-    // still available immediately so the rest of the engine can proceed.
-    static void loadPhysicsLayers(const SString& path)
+    // Loads (or reloads) the physics settings from `path`. Creates fresh
+    // settings with defaults if the file does not exist yet - they are still
+    // available immediately so the rest of the engine can proceed.
+    static void loadPhysicsSettings(const SString& path)
     {
-        if (physicsLayersAsset)
-            delete physicsLayersAsset;
+        if (physicsSettings)
+            delete physicsSettings;
 
-        physicsLayersAssetPath = path;
-        physicsLayersAsset     = mnew<MPhysicsLayersSettings>();
+        physicsSettingsFilePath = path;
+        physicsSettings         = mnew<MPhysicsSettings>();
 
         if (FileIO::hasFile(path))
-            physicsLayersAsset->deserialiseFromFile(path);
+            physicsSettings->deserialiseFromFile(path);
         else
             MWARN(SString::format(
-                "MEngineStatics:: Physics layers file not found at '{0}' - using defaults. "
+                "MEngineStatics:: Physics settings file not found at '{0}' - using defaults. "
                 "The file will be created on next save.", path));
+
+        migrateLegacyGravity(path);
     }
+
+    // Gravity used to be in the engine settings file. If the physics settings
+    // file has none yet, take the old value from there (saved into the physics
+    // settings on the next save).
+    static void migrateLegacyGravity(const SString& physicsPath);
 
     // public API Access for load and saves.
 public:
@@ -73,9 +80,9 @@ public:
     {
         loadEngineSettings<T>(paths.engineSettingsPath);
         // Packaged builds pass no physics path and use the embedded copy
-        // instead (loadPhysicsLayersFromXml).
-        if (!paths.physicsLayerSettingsPath.empty())
-            loadPhysicsLayers(paths.physicsLayerSettingsPath);
+        // instead (loadPhysicsSettingsFromXml).
+        if (!paths.physicsSettingsPath.empty())
+            loadPhysicsSettings(paths.physicsSettingsPath);
     }
 
     // ---- Packaged builds ---------------------------------------------------
@@ -84,7 +91,7 @@ public:
     // change them.
 
     // Replaces the physics layers with the embedded document.
-    static bool loadPhysicsLayersFromXml(const SString& xml);
+    static bool loadPhysicsSettingsFromXml(const SString& xml);
 
     // Applies the project's engine settings (rendering, physics) from an
     // engine settings document onto the active engine settings. Window
@@ -101,25 +108,29 @@ public:
 
     // ---- Publishing (editor) -------------------------------------------------
     // The active settings as XML documents, for embedding in a build.
-    static SString physicsLayersToXml();
+    static SString physicsSettingsToXml();
     static SString engineSettingsToXml();
 
 
     static void saveAll();
+    // Write one settings file (false if not loaded or it has no path, e.g. in
+    // a packaged build).
+    static bool saveEngineSettings();
+    static bool savePhysicsSettings();
     // Returns the active engine settings, or nullptr if one has not been
     // loaded yet.
     static MEngineSettings* getEngineSettings() { return engineSettings; }
 
-    // Returns the active physics layers settings, or nullptr if one has not been
-    // loaded yet.
-    static MPhysicsLayersSettings* getPhysicsLayers() { return physicsLayersAsset; }
+    // Returns the active physics settings (gravity, layers, collision matrix),
+    // or nullptr if they have not been loaded yet.
+    static MPhysicsSettings* getPhysicsSettings() { return physicsSettings; }
 
 private:
     static MEngineSettings*    engineSettings;
     static SString             engineSettingsPath;
 
-    static MPhysicsLayersSettings* physicsLayersAsset;
-    static SString              physicsLayersAssetPath;
+    static MPhysicsSettings*   physicsSettings;
+    static SString             physicsSettingsFilePath;
 
     static MPlayerSettings*     playerSettings;
     static SString              playerSettingsPath;

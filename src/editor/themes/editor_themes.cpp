@@ -8,6 +8,7 @@
 #include "core/engine/engine_statics.h"
 #include "core/utils/logger.h"
 #include "editor/settings/editor_settings.h"
+#include "editor_theme_colors.h"
 #include "imgui.h"
 
 const std::map<std::string, std::function<void()>>& MEditorThemes::getThemeMap()
@@ -21,6 +22,13 @@ const std::map<std::string, std::function<void()>>& MEditorThemes::getThemeMap()
 }
 
 void MEditorThemes::applyTheme()
+{
+    applyBaseTheme();
+    if (SEditorThemeColors::apply())
+        MVERBOSE("MEditorThemes:: Applied colour edits from " + SEditorThemeColors::getPath());
+}
+
+void MEditorThemes::applyBaseTheme()
 {
     auto* settings = dynamic_cast<MEditorSettings*>(MEngineStatics::getEngineSettings());
     const std::string& id = settings->editorTheme.get();

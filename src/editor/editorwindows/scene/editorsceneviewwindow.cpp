@@ -22,6 +22,7 @@
 #include "editor/editor_utils/asset_drop_spawner.h"
 #include "editor/editorwindows/inspectordrawer/controls/asset_reference_controls.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/editor_utils/editor_utility_subsystem.h"
 #include "scene_raycast.h"
 
 EDITOR_REGISTER_SUBWINDOW("Scene", "Window/Scene", MEditorSceneViewWindow)
@@ -165,6 +166,8 @@ MEditorSceneViewWindow::~MEditorSceneViewWindow()
     windowEventSubscription.invalidate();
     if (MViewport* viewport = uiViewport(); viewport && viewport->getHost() == this)
         viewport->setHost(nullptr);
+    if (auto* undo = MEngineSubsystemRegistry::getSubsystem<MEditorUtilitySubsystem>())
+        undo->cancelEdit(this);   // a drag open when the window closes
 }
 
 void MEditorSceneViewWindow::onGui(float deltaTime)
@@ -579,6 +582,17 @@ void MEditorSceneViewWindow::handleInput(float dt)
     if (ImGui::IsKeyPressed(ImGuiKey_F))
         focusOnSelected(camera);
 
+    // Transform tools: Q / W / E = translate / rotate / scale. While flying
+    // (right mouse held) those keys move the camera instead, and a gizmo drag
+    // keeps its tool until it ends. Not with Ctrl / Alt, so Ctrl+W etc. stay free.
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!rmbHeld && !ImGuizmo::IsUsing() && !io.WantTextInput && !io.KeyCtrl && !io.KeyAlt)
+    {
+        if (ImGui::IsKeyPressed(ImGuiKey_Q, false))      transformOperation = ImGuizmo::TRANSLATE;
+        else if (ImGui::IsKeyPressed(ImGuiKey_W, false)) transformOperation = ImGuizmo::ROTATE;
+        else if (ImGui::IsKeyPressed(ImGuiKey_E, false)) transformOperation = ImGuizmo::SCALE;
+    }
+
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
         !rmbHeld                                      &&
         !ImGuizmo::IsOver()                           &&
@@ -759,19 +773,32 @@ MSpatialEntity* MEditorSceneViewWindow::pickEntity(MCameraEntity*  camera,
 
 void MEditorSceneViewWindow::drawTransformHandles()
 {
+    // One undo step per gizmo drag: opened when the drag starts, recorded
+    // when it ends (or the handles go away mid-drag).
+    auto* undo = MEngineSubsystemRegistry::getSubsystem<MEditorUtilitySubsystem>();
+
     // Always drawn: the Gizmos toggle only hides scene gizmos (MGizmos -
     // icons, wireframes, bounds), never the move / rotate / scale handles.
     if (!MEditorApplication::SelectedObject)
+    {
+        if (undo) undo->endEdit(this);
         return;
+    }
 
     auto* primaryCamera = MEngineSubsystemRegistry::getSubsystem<MViewManagement>()->getFirstActiveCamera();
     if (!primaryCamera)
+    {
+        if (undo) undo->endEdit(this);
         return;
+    }
 
     auto* selected = MEditorApplication::SelectedObject;
     auto* spatial = dynamic_cast<MSpatialEntity*>(selected);
     if (spatial == nullptr)
+    {
+        if (undo) undo->endEdit(this);
         return;
+    }
 
     ImGuizmo::SetOrthographic(false);
     ImGuizmo::SetDrawlist();
@@ -786,7 +813,19 @@ void MEditorSceneViewWindow::drawTransformHandles()
                          glm::value_ptr(transform));
 
     if (!ImGuizmo::IsUsing())
+    {
+        if (undo) undo->endEdit(this);
         return;
+    }
+
+    // First frame of the drag: the entity hasn't been changed yet.
+    if (undo && !undo->isEditOpen(this))
+    {
+        const char* verb = transformOperation == ImGuizmo::ROTATE ? "Rotate "
+                         : transformOperation == ImGuizmo::SCALE  ? "Scale "
+                                                                  : "Move ";
+        undo->beginEdit(this, spatial, SString(verb) + spatial->getName());
+    }
 
     SVector3 newWorldPos, newWorldScale, newWorldRotEuler;
     ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(transform), glm::value_ptr(newWorldPos),
@@ -832,12 +871,15 @@ void MEditorSceneViewWindow::drawToolbar(bool playMode)
 
             if (overlayImageButton("##t", translateIcon, transformOperation == ImGuizmo::TRANSLATE))
                 transformOperation = ImGuizmo::TRANSLATE;
+            ImGui::SetItemTooltip("Translate (Q)");
             ImGui::SameLine(0, 2);
             if (overlayImageButton("##r", rotateIcon, transformOperation == ImGuizmo::ROTATE))
                 transformOperation = ImGuizmo::ROTATE;
+            ImGui::SetItemTooltip("Rotate (W)");
             ImGui::SameLine(0, 2);
             if (overlayImageButton("##s", scaleIcon, transformOperation == ImGuizmo::SCALE))
                 transformOperation = ImGuizmo::SCALE;
+            ImGui::SetItemTooltip("Scale (E)");
 
             // Space mode label + L / W buttons
             ImGui::SameLine(0, OVL_PAD);

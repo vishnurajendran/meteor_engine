@@ -13,6 +13,10 @@ class MImGuiWindow : public MWindow {
 private:
     std::function<void(void)> graphicsFunction;
 
+    // Whether the window had OS focus last frame. Shortcuts wait one focused
+    // frame, so keys held while switching back don't fire them.
+    bool hadFocusLastFrame = false;
+
 private:
     void drawGUI(float deltaTime);
 

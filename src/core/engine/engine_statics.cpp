@@ -14,10 +14,26 @@
 // Static member definitions
 MEngineSettings*    MEngineStatics::engineSettings        = nullptr;
 SString             MEngineStatics::engineSettingsPath    = SString();
-MPhysicsLayersSettings* MEngineStatics::physicsLayersAsset   = nullptr;
-SString             MEngineStatics::physicsLayersAssetPath = SString();
+MPhysicsSettings*   MEngineStatics::physicsSettings         = nullptr;
+SString             MEngineStatics::physicsSettingsFilePath = SString();
 MPlayerSettings*    MEngineStatics::playerSettings        = nullptr;
 SString             MEngineStatics::playerSettingsPath    = SString();
+
+bool MEngineStatics::saveEngineSettings()
+{
+    if (!engineSettings || engineSettingsPath.empty())
+        return false;
+    engineSettings->serialiseToFile(engineSettingsPath);
+    return true;
+}
+
+bool MEngineStatics::savePhysicsSettings()
+{
+    if (!physicsSettings || physicsSettingsFilePath.empty())
+        return false;
+    physicsSettings->serialiseToFile(physicsSettingsFilePath);
+    return true;
+}
 
 void MEngineStatics::saveAll()
 {
@@ -26,8 +42,8 @@ void MEngineStatics::saveAll()
     if (engineSettings && !engineSettingsPath.empty())
         engineSettings->serialiseToFile(engineSettingsPath);
 
-    if (physicsLayersAsset && !physicsLayersAssetPath.empty())
-        physicsLayersAsset->serialiseToFile(physicsLayersAssetPath);
+    if (physicsSettings && !physicsSettingsFilePath.empty())
+        physicsSettings->serialiseToFile(physicsSettingsFilePath);
 
     if (playerSettings && !playerSettingsPath.empty())
         playerSettings->serialiseToFile(playerSettingsPath);
@@ -59,19 +75,19 @@ SString toXml(SerializedClassBase& settings)
 }
 } // namespace
 
-bool MEngineStatics::loadPhysicsLayersFromXml(const SString& xml)
+bool MEngineStatics::loadPhysicsSettingsFromXml(const SString& xml)
 {
     pugi::xml_document doc;
     if (!parseSettingsDocument(xml, doc))
     {
-        MERROR("MEngineStatics:: embedded physics layers are missing or corrupt - using defaults");
+        MERROR("MEngineStatics:: embedded physics settings are missing or corrupt - using defaults");
         return false;
     }
 
-    delete physicsLayersAsset;
-    physicsLayersAsset     = mnew<MPhysicsLayersSettings>();
-    physicsLayersAssetPath = SString();   // never saved back to disk
-    physicsLayersAsset->deserialiseFromNode(doc.child("root"));
+    delete physicsSettings;
+    physicsSettings         = mnew<MPhysicsSettings>();
+    physicsSettingsFilePath = SString();   // never saved back to disk
+    physicsSettings->deserialiseFromNode(doc.child("root"));
     return true;
 }
 
@@ -115,9 +131,31 @@ void MEngineStatics::loadPlayerSettings(const SString& path)
     }
 }
 
-SString MEngineStatics::physicsLayersToXml()
+void MEngineStatics::migrateLegacyGravity(const SString& physicsPath)
 {
-    return physicsLayersAsset ? toXml(*physicsLayersAsset) : SString();
+    if (!physicsSettings || engineSettingsPath.empty())
+        return;
+
+    // Already in the physics settings: nothing to migrate.
+    pugi::xml_document physicsDoc;
+    if (FileIO::hasFile(physicsPath) && physicsDoc.load_file(physicsPath.c_str()) &&
+        physicsDoc.child("root").child("gravity"))
+        return;
+
+    pugi::xml_document engineDoc;
+    if (!FileIO::hasFile(engineSettingsPath) || !engineDoc.load_file(engineSettingsPath.c_str()))
+        return;
+    const pugi::xml_node engineRoot = engineDoc.child("root");
+    if (!engineRoot.child("gravity"))
+        return;
+
+    physicsSettings->gravity.load(engineRoot);
+    MLOG("MEngineStatics:: gravity moved from the engine settings to the physics settings");
+}
+
+SString MEngineStatics::physicsSettingsToXml()
+{
+    return physicsSettings ? toXml(*physicsSettings) : SString();
 }
 
 SString MEngineStatics::engineSettingsToXml()

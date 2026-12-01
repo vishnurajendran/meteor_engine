@@ -27,7 +27,7 @@
 #include "editor/app/editorapplication.h"
 #include "editor/editor_utils/engine_textures.h"
 #include "editor/editor_utils/entity_duplicator.h"
-#include "editor/editor_utils/entity_clipboard.h"
+#include "editor/editor_utils/editor_utility_subsystem.h"
 #include "editor/editor_utils/asset_drop_spawner.h"
 #include "editor/editorwindows/inspectordrawer/controls/asset_reference_controls.h"
 #include "editor/window/menubar/menubartree.h"
@@ -238,8 +238,9 @@ void MEditorHierarchyWindow::onGui(float deltaTime)
             renderAddMenuUnder(addNode, selectedEntity());
         ImGui::Separator();
         // Empty space: paste at the end of the scene root.
-        if (ImGui::MenuItem("Paste", "Ctrl+V", false, MEntityClipboard::canPaste()))
-            MEntityClipboard::paste(nullptr);
+        auto* editorUtility = MEngineSubsystemRegistry::getSubsystem<MEditorUtilitySubsystem>();
+        if (ImGui::MenuItem("Paste", "Ctrl+V", false, editorUtility && editorUtility->canPaste(nullptr)))
+            PASTE(nullptr);
         ImGui::EndPopup();
     }
 
@@ -262,7 +263,10 @@ void MEditorHierarchyWindow::onGui(float deltaTime)
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("HIERARCHY_ENTITY"))
         {
             if (auto* src = *static_cast<MSpatialEntity**>(payload->Data))
+            {
+                UNDO_EDIT(src, SString("Unparent ") + src->getName());
                 scene->insertRootEntityAt(src, static_cast<int>(scene->getRootEntities().size()));
+            }
             draggedEntity = dropTargetEntity = nullptr;
         }
         ImGui::EndDragDropTarget();
@@ -521,6 +525,7 @@ void MEditorHierarchyWindow::drawEntityRow(MSpatialEntity* entity)
         {
             if (auto* src = *static_cast<MSpatialEntity**>(payload->Data); src && src != entity)
             {
+                UNDO_EDIT(src, SString(zone == EDropZone::Reparent ? "Reparent " : "Reorder ") + src->getName());
                 if (zone == EDropZone::Reparent)
                 {
                     src->setParent(entity);
@@ -608,7 +613,8 @@ void MEditorHierarchyWindow::drawEntityRow(MSpatialEntity* entity)
 
     // Dim icon and text for disabled entities, and for a cut waiting to be pasted
     const bool activeInHierarchy = entity->isEnabledInHierarchy();
-    const bool pendingCut        = MEntityClipboard::isPendingCut(entity);
+    auto* editorUtility          = MEngineSubsystemRegistry::getSubsystem<MEditorUtilitySubsystem>();
+    const bool pendingCut        = editorUtility && editorUtility->isPendingCut(entity);
     const bool dimRow            = !activeInHierarchy || pendingCut;
     if (dimRow)
     {
@@ -647,14 +653,14 @@ void MEditorHierarchyWindow::drawEntityRow(MSpatialEntity* entity)
             ImGuiInputTextFlags_AutoSelectAll);
 
         // Commit when Enter is pressed or the field loses focus
-        if (confirmed)
+        if (confirmed || (!ImGui::IsItemActive() && !ImGui::IsItemFocused()))
         {
-            entity->setName(SString(renameBuffer));
-            renamingEntity = nullptr;
-        }
-        else if (!ImGui::IsItemActive() && !ImGui::IsItemFocused())
-        {
-            entity->setName(SString(renameBuffer));
+            const SString newName(renameBuffer);
+            if (newName != entity->getName())
+            {
+                UNDO_EDIT(entity, SString("Rename ") + entity->getName());
+                entity->setName(newName);
+            }
             renamingEntity = nullptr;
         }
     }
@@ -717,7 +723,10 @@ void MEditorHierarchyWindow::openContextMenu(MSpatialEntity* entity)
     {
         bool isEnabled = target->getEnabled();
         if (ImGui::MenuItem(isEnabled ? "Disable" : "Enable"))
+        {
+            UNDO_EDIT(target, SString(isEnabled ? "Disable " : "Enable ") + target->getName());
             target->setEnabled(!isEnabled);
+        }
     }
 
     if (ImGui::MenuItem("Rename"))
@@ -730,26 +739,27 @@ void MEditorHierarchyWindow::openContextMenu(MSpatialEntity* entity)
     // ---- Clipboard ---------------------------------------------------------
     ImGui::Separator();
     const bool canCopy  = MEntityDuplicator::canDuplicate(target);
-    const bool canPaste = MEntityClipboard::canPaste();   // parses the clipboard: only while open
+    auto* editorUtility = MEngineSubsystemRegistry::getSubsystem<MEditorUtilitySubsystem>();
+    const bool canPaste = editorUtility && editorUtility->canPaste(target);
 
     if (ImGui::MenuItem("Cut", "Ctrl+X", false, canCopy))
     {
-        MEntityClipboard::cut(target);
+        CUT(target);
         rightClickedEntity = nullptr;
     }
     if (ImGui::MenuItem("Copy", "Ctrl+C", false, canCopy))
     {
-        MEntityClipboard::copy(target);
+        COPY(target);
         rightClickedEntity = nullptr;
     }
     if (ImGui::MenuItem("Paste", "Ctrl+V", false, canPaste && target))
     {
-        MEntityClipboard::paste(target, false);   // sibling, right after the target
+        PASTE(target, false);   // sibling, right after the target
         rightClickedEntity = nullptr;
     }
     if (ImGui::MenuItem("Paste As Child", nullptr, false, canPaste && target))
     {
-        MEntityClipboard::paste(target, true);
+        PASTE(target, true);
         rightClickedEntity = nullptr;
     }
     if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, canCopy))
@@ -776,6 +786,7 @@ void MEditorHierarchyWindow::openContextMenu(MSpatialEntity* entity)
         auto* scene = MEngineSubsystemRegistry::getSubsystem<MSceneManager>()->getActiveScene();
         if (scene && target)
         {
+            UNDO_SCOPE("Create Empty Child");   // records the new entity
             auto* child = MSpatialEntity::createInstance("New Entity");
             if (child)
                 child->setParent(target);
@@ -786,20 +797,7 @@ void MEditorHierarchyWindow::openContextMenu(MSpatialEntity* entity)
     {
         if (target)
         {
-            // The whole subtree goes - clear the selection if it is the target
-            // or anything under it, or the inspector keeps a freed pointer.
-            if (auto* selected = dynamic_cast<MSpatialEntity*>(MEditorApplication::SelectedObject))
-            {
-                for (auto* e = selected; e != nullptr; e = e->getParent())
-                {
-                    if (e == target)
-                    {
-                        MEditorApplication::SelectedObject = nullptr;
-                        break;
-                    }
-                }
-            }
-            target->destroy();
+            DELETE_OBJECT(target);
             rightClickedEntity = nullptr;
         }
     }

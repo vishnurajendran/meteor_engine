@@ -88,6 +88,9 @@ public:
     void markHierarchyDirty() { entityOrderDirty = true; }
     void markForDestroy(MSpatialEntity* entity);
     void destroyMarked();
+    // True between destroy() and the end-of-frame cleanup: the entity is
+    // still registered but on its way out.
+    [[nodiscard]] bool isMarkedForDestroy(MSpatialEntity* entity) const { return markedForDestroy.contains(entity); }
 };
 
 #endif //SCENE_H

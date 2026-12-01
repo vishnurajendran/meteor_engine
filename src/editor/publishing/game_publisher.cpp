@@ -210,9 +210,9 @@ bool MGamePublisher::start(const SPublishSettings& settings, SString& outError)
     job.gameInfo.publisher     = settings.publisher;
     job.gameInfo.engineVersion = descriptor.engineVersion;
 
-    job.embeddedSettings.physicsLayersXml  = MEngineStatics::physicsLayersToXml();
+    job.embeddedSettings.physicsSettingsXml  = MEngineStatics::physicsSettingsToXml();
     job.embeddedSettings.engineSettingsXml = MEngineStatics::engineSettingsToXml();
-    if (job.embeddedSettings.physicsLayersXml.empty() || job.embeddedSettings.engineSettingsXml.empty())
+    if (job.embeddedSettings.physicsSettingsXml.empty() || job.embeddedSettings.engineSettingsXml.empty())
     {
         outError = "Physics settings are not loaded";
         return false;

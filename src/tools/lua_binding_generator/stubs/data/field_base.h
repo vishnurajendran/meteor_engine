@@ -7,6 +7,7 @@
 struct FieldBase {
     std::string name;
     virtual ~FieldBase() = default;
+    virtual void notifyChanged() {}
 };
 
 #endif // FIELD_BASE_H

@@ -62,6 +62,12 @@ struct Field<TAssetRef<T>> : public FieldBase
 
     Field& operator=(const TAssetRef<T>& v) { rawValue = v; return *this; }
 
+    void notifyChanged() override
+    {
+        if (onChangeCallback)
+            onChangeCallback(rawValue);
+    }
+
     // Writes "guid:<id>" when possible, otherwise the bare path.
     void write(pugi::xml_node& parent) const override
     {

@@ -18,9 +18,13 @@
 class MEditorThemes
 {
 public:
+    // The base theme (applyBaseTheme), then the user's colour edits
+    // (SEditorThemeColors). Called once at startup.
+    static void applyTheme();
+
     // Reads MEditorSettings::get().theme and calls the matching function.
     // Falls back to midnight if the key is unrecognised.
-    static void applyTheme();
+    static void applyBaseTheme();
 
 private:
     static void applyMidnightTheme();
