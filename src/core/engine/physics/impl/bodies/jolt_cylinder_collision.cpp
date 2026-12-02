@@ -95,4 +95,5 @@ void MJoltCylinderCollision::rebuildShape()
 
     // EActivation::DontActivate — leaves sleeping bodies asleep after the shape swap.
     joltBodyInterface.SetShape(joltBodyID, finalResult.Get(), true, JPH::EActivation::DontActivate);
+    applyMassProperties();   // SetShape(..., true) reset mass to the shape density
 }

@@ -159,6 +159,7 @@ SVector3 MSpatialEntity::getWorldScale() const
 
 void MSpatialEntity::setWorldPosition(const SVector3& worldPosition)
 {
+    if (!canChangeTransform()) return;
     relativePosition = parent
         ? SVector3(glm::inverse(parent->modelMatrix) * SVector4(worldPosition, 1.0f))
         : worldPosition;
@@ -167,6 +168,7 @@ void MSpatialEntity::setWorldPosition(const SVector3& worldPosition)
 
 void MSpatialEntity::setWorldRotation(const SQuaternion& worldRotation)
 {
+    if (!canChangeTransform()) return;
     relativeRotation = parent
         ? glm::inverse(parent->getWorldRotation()) * worldRotation
         : worldRotation;

@@ -30,8 +30,9 @@ void MConvexHullCollisionBody::setupShapeCallbacks()
     meshAsset.setOnChangeCallback([this](auto) { recreateBody(); });
 }
 
-void MConvexHullCollisionBody::onFixedUpdate(float)
+void MConvexHullCollisionBody::onFixedUpdate(float dt)
 {
+    MCollisionBodyEntity::onFixedUpdate(dt);   // scripts, kinematic / static pose
     if (!initialized || physicsBody) return;
     if (auto* child = findMeshEntityChild())
     {

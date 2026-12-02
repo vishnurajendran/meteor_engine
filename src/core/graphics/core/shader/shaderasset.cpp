@@ -86,16 +86,16 @@ void MShaderAsset::loadShader()
         return;
     }
 
-    auto baseSourcePath = STR(rootNode.attribute(SHDR_ATTRIB_BASE_SOURCE.c_str()).value());
+    auto loadedBasePath = STR(rootNode.attribute(SHDR_ATTRIB_BASE_SOURCE.c_str()).value());
 
     MShaderBase* built = nullptr;
     if (hasCompPass)
     {
-        if (hasVertPass || hasFragPass || !baseSourcePath.empty())
+        if (hasVertPass || hasFragPass || !loadedBasePath.empty())
             MWARN("MShaderAsset::loadShader(): " + path + " has a compute pass - its vertex/fragment passes and base source are ignored");
         built = loadAsComputeShader(rootNode);
     }
-    else if (baseSourcePath.empty())
+    else if (loadedBasePath.empty())
     {
         //Shader is not using a base shader file, compile as if it is an independent shader
         built = loadAsIndependantShader(rootNode, hasVertPass, hasFragPass);
@@ -105,9 +105,9 @@ void MShaderAsset::loadShader()
         // The base file goes through the asset source too, so it must be
         // included when the project is packaged.
         auto baseSource = STR("");
-        if (!source->readText(baseSourcePath, baseSource))
+        if (!source->readText(loadedBasePath, baseSource))
         {
-            MERROR("MShaderAsset::loadShader(): Failed to read base source " + baseSourcePath
+            MERROR("MShaderAsset::loadShader(): Failed to read base source " + loadedBasePath
                    + " (referenced by " + path + ")");
             valid = shader != nullptr;
             return;
@@ -123,8 +123,9 @@ void MShaderAsset::loadShader()
 
     if (shader)
         retiredShaders.push_back(shader);
-    shader = built;
-    valid  = true;
+    shader         = built;
+    baseSourcePath = loadedBasePath;
+    valid          = true;
 }
 
 MStandardShader* MShaderAsset::loadAsSubShader(const pugi::xml_node& rootNode, const SString& baseSource, const bool& hasVertPass,

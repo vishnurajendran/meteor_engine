@@ -107,6 +107,12 @@ private:
     ImGuizmo::OPERATION transformOperation = ImGuizmo::TRANSLATE;
     ImGuizmo::MODE transformMode = ImGuizmo::LOCAL;
     bool gizmosEnabled = true; // toggled by the eye button
+    // Gizmos go off when play mode starts and come back as they were when it
+    // stops (the eye button still works during play).
+    bool wasInPlayMode    = false;
+    bool gizmosBeforePlay = true;
+    void updateGizmosForPlayMode();
+    void setGizmosEnabled(bool enabled);
 
     float cameraYaw = 0.0f;
     float cameraPitch = 0.0f;

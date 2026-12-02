@@ -47,6 +47,9 @@ public:
     [[nodiscard]] const std::unordered_map<SString, SShaderPropertyValue>& getProperties() const;
     void setProperty(const SString& name, const SShaderPropertyValue& value);
     MMaterial* clone() const;
+    // Makes this material the same as `other` (shader, properties, modes) -
+    // for an instance that follows a shared material and adds per-user values.
+    void copyFrom(const MMaterial& other);
 
     // Ordered key list for UI display.  Defaults to the order captured from
     // the shader, but MMaterialAsset overrides it with the XML file order

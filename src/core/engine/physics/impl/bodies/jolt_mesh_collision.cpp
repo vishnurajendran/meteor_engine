@@ -58,5 +58,6 @@ bool MJoltMeshCollision::setMeshData(const std::vector<SVector3>& vertices,
 
     // DontActivate — static/kinematic bodies should not be woken by a shape swap.
     joltBodyInterface.SetShape(joltBodyID, result.Get(), true, JPH::EActivation::DontActivate);
+    applyMassProperties();   // SetShape(..., true) reset mass to the shape density
     return true;
 }

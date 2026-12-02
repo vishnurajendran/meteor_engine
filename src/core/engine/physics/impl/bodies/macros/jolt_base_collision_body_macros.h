@@ -37,6 +37,7 @@ public: \
     void setAngularVelocity(const SVector3& angularVelocity) override; \
     void setPositionAndRotation(const SVector3& position, \
                                 const SQuaternion& rotation) override; \
+    void moveKinematic(const SVector3& position, const SQuaternion& rotation, float deltaTime) override; \
 \
     void applyForce(const SVector3& force, EForceMode mode) override; \
     void applyForceAtPosition(const SVector3& force, const SVector3& worldPoint, EForceMode mode) override; \
@@ -47,6 +48,9 @@ public: \
 \
 protected: \
     void syncPositionAndRotation(); \
+    /* Mass, inertia and allowed axes in one Jolt call. Run after anything */ \
+    /* that resets them: mass / constraint changes and SetShape(..., true). */ \
+    void applyMassProperties(); \
 \
     JPH::BodyInterface& joltBodyInterface; \
     JPH::PhysicsSystem& joltPhysicsSystem; \
@@ -57,8 +61,10 @@ protected: \
     SVector3    internalLinearVelocity  = {}; \
     SVector3    internalAngularVelocity = {}; \
 \
-    bool moveAllowed[3]   = { true, true, true }; \
-    bool rotateAllowed[3] = { true, true, true };
+    bool  moveAllowed[3]   = { true, true, true }; \
+    bool  rotateAllowed[3] = { true, true, true }; \
+    float bodyMass         = 0.0f;  /* 0: the shape's own (density) mass */ \
+    bool  warnedAllLocked  = false;
 
 #define INIT_BASE_COLLISION_BODY(bodyInterface, physicsSystem, bodyId) \
     joltBodyInterface(bodyInterface), \
@@ -85,26 +91,9 @@ void ClassName::physicsTick(const float& fixedDeltaTime) \
 { \
     if (!isValidBody()) \
         return; \
+    /* Axis locks are Jolt allowed-DOFs (applyMassProperties) - the solver */ \
+    /* honours them inside the step, so nothing to clamp here. */ \
     syncPositionAndRotation(); \
-    const bool hasMoveLock   = !moveAllowed[0]   || !moveAllowed[1]   || !moveAllowed[2]; \
-    const bool hasRotateLock = !rotateAllowed[0] || !rotateAllowed[1] || !rotateAllowed[2]; \
-    if (!(hasMoveLock || hasRotateLock)) \
-        return; \
-    if (!joltBodyInterface.IsActive(joltBodyID)) \
-        return; \
-    const JPH::Vec3 linVel = joltBodyInterface.GetLinearVelocity(joltBodyID); \
-    const JPH::Vec3 angVel = joltBodyInterface.GetAngularVelocity(joltBodyID); \
-    const JPH::Vec3 clampedLin( \
-        moveAllowed[0] ? linVel.GetX() : 0.0f, \
-        moveAllowed[1] ? linVel.GetY() : 0.0f, \
-        moveAllowed[2] ? linVel.GetZ() : 0.0f \
-    ); \
-    const JPH::Vec3 clampedAng( \
-        rotateAllowed[0] ? angVel.GetX() : 0.0f, \
-        rotateAllowed[1] ? angVel.GetY() : 0.0f, \
-        rotateAllowed[2] ? angVel.GetZ() : 0.0f \
-    ); \
-    joltBodyInterface.SetLinearAndAngularVelocity(joltBodyID, clampedLin, clampedAng); \
 } \
 void ClassName::setBodyType(const ECollisionBodyType& type) \
 { \
@@ -120,6 +109,7 @@ void ClassName::setBodyType(const ECollisionBodyType& type) \
     default:                                motionType = JPH::EMotionType::Static;    break; \
     } \
     joltBodyInterface.SetMotionType(joltBodyID, motionType, JPH::EActivation::Activate); \
+    applyMassProperties(); \
 } \
 void ClassName::enableGravity(const bool& enable) \
 { \
@@ -137,33 +127,66 @@ void ClassName::setGravity(const float& gravity) \
 } \
 void ClassName::setMass(const float& mass) \
 { \
-    if (!isValidBody()) { \
+    if (mass <= 0.0f) { \
         return; \
     } \
-    if (mass <= 0.0f) { \
+    bodyMass = mass; \
+    applyMassProperties(); \
+} \
+void ClassName::applyMassProperties() \
+{ \
+    if (!isValidBody()) { \
         return; \
     } \
     JPH::BodyLockWrite lock(joltPhysicsSystem.GetBodyLockInterface(), joltBodyID); \
     if (!lock.Succeeded()) { \
         return; \
     } \
-    JPH::MotionProperties* mp = lock.GetBody().GetMotionPropertiesUnchecked(); \
-    if (!mp) { \
+    JPH::Body& body = lock.GetBody(); \
+    /* Static has no motion; kinematic follows moveKinematic - mass and */ \
+    /* axis locks only mean something for dynamic bodies. */ \
+    JPH::MotionProperties* mp = body.GetMotionPropertiesUnchecked(); \
+    if (!mp || !body.IsDynamic()) { \
         return; \
     } \
-    mp->SetInverseMass(1.0f / mass); \
+    uint32_t dofs = 0; \
+    if (moveAllowed[0])   dofs |= uint32_t(JPH::EAllowedDOFs::TranslationX); \
+    if (moveAllowed[1])   dofs |= uint32_t(JPH::EAllowedDOFs::TranslationY); \
+    if (moveAllowed[2])   dofs |= uint32_t(JPH::EAllowedDOFs::TranslationZ); \
+    if (rotateAllowed[0]) dofs |= uint32_t(JPH::EAllowedDOFs::RotationX); \
+    if (rotateAllowed[1]) dofs |= uint32_t(JPH::EAllowedDOFs::RotationY); \
+    if (rotateAllowed[2]) dofs |= uint32_t(JPH::EAllowedDOFs::RotationZ); \
+    if (dofs == 0) { \
+        /* Jolt can't run a dynamic body with no free axis (EAllowedDOFs::None). */ \
+        if (!warnedAllLocked) { \
+            warnedAllLocked = true; \
+            MWARN(#ClassName ": every axis is frozen - use a static or kinematic body. Keeping the previous constraints."); \
+        } \
+        return; \
+    } \
+    warnedAllLocked = false; \
+    JPH::MassProperties props = body.GetShape()->GetMassProperties(); \
+    if (bodyMass > 0.0f && props.mMass > 0.0f) { \
+        props.ScaleToMass(bodyMass);   /* mass and inertia together */ \
+    } \
+    mp->SetMassProperties(static_cast<JPH::EAllowedDOFs>(dofs), props); \
+    /* Drop velocity already on a newly locked axis. */ \
+    mp->SetLinearVelocity(mp->GetLinearVelocity()); \
+    mp->SetAngularVelocity(mp->GetAngularVelocity()); \
 } \
 void ClassName::setMovementConstraints(bool x, bool y, bool z) \
 { \
     moveAllowed[0] = x; \
     moveAllowed[1] = y; \
     moveAllowed[2] = z; \
+    applyMassProperties(); \
 } \
 void ClassName::setRotationConstraints(bool x, bool y, bool z) \
 { \
     rotateAllowed[0] = x; \
     rotateAllowed[1] = y; \
     rotateAllowed[2] = z; \
+    applyMassProperties(); \
 } \
 void ClassName::setIsSensor(const bool sensor) \
 { \
@@ -255,6 +278,14 @@ void ClassName::setPositionAndRotation(const SVector3& position, const SQuaterni
     const JPH::RVec3 jphPos(position.x, position.y, position.z); \
     const JPH::Quat  jphRot(rotation.x, rotation.y, rotation.z, rotation.w); \
     joltBodyInterface.SetPositionAndRotation(joltBodyID, jphPos, jphRot, JPH::EActivation::Activate); \
+} \
+void ClassName::moveKinematic(const SVector3& position, const SQuaternion& rotation, float deltaTime) \
+{ \
+    if (!isValidBody() || deltaTime <= 0.0f) return; \
+    if (joltBodyInterface.GetMotionType(joltBodyID) != JPH::EMotionType::Kinematic) return; \
+    const JPH::RVec3 jphPos(position.x, position.y, position.z); \
+    const JPH::Quat  jphRot = JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w).Normalized(); \
+    joltBodyInterface.MoveKinematic(joltBodyID, jphPos, jphRot, deltaTime); \
 } \
 SVector3 ClassName::getCenterOfMass() const \
 { \

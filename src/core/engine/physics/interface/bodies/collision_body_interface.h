@@ -46,6 +46,11 @@ public:
     // For kinematic bodies this is the correct way to drive motion - Jolt computes
     // the implied velocity internally. For dynamic bodies this teleports the body
     // (no velocity is preserved), which should be used sparingly.
+    // Kinematic bodies: move towards this pose over deltaTime (one physics
+    // step), with the velocity that takes - so dynamic bodies in the way are
+    // pushed rather than tunnelled through. No effect on other body types.
+    virtual void moveKinematic(const SVector3& position, const SQuaternion& rotation, float deltaTime) = 0;
+
     virtual void setPositionAndRotation(const SVector3& position,
                                         const SQuaternion& rotation) = 0;
 

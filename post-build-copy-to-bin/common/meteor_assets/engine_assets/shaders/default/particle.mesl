@@ -4,6 +4,13 @@
         <property key="_albedo"             type="tex2d"    default=""/>
         <property key="_color"              type="color"    default="(1,1,1,1)"/>
 
+        <!-- Emission: added on top in HDR - intensity above 1 drives bloom (the glow) -->
+        <property key="_useEmission"                type="bool"     default="False"/>
+        <property key="_emissionColor"              type="color"    default="(1,1,1,1)"/>
+        <property key="_emissionIntensity"          type="float"    default="2.0"/>
+        <property key="_emissionTex"                type="tex2d"    default=""/>
+        <property key="_emissionUseParticleColor"   type="bool"     default="True"/>
+
         <!-- Set by the particle renderer every frame -->
         <property key="_lit"                type="bool"     default="False"/>
         <property key="_isSprite"           type="bool"     default="True"/>
@@ -27,12 +34,24 @@
     // MMeshParticleRenderer. Drawn by MTransparentStage (alpha or additive
     // blend, no depth write). Colour = particle colour * _color * texture.
     // Billboards without a texture draw a soft round dot.
+    //
+    // Emission is added after lighting, in linear HDR: bright values pass the
+    // bloom threshold and glow. It keeps the particle's alpha (soft dot,
+    // texture, fade over lifetime), so the glow has the particle's shape.
+    //   emission = _emissionColor * _emissionIntensity * _emissionTex (white if empty)
+    //              * particle colour (when _emissionUseParticleColor)
 
     uniform sampler2D _albedo;
     uniform int       _useAlbedoTex;
     uniform vec4      _color;
     uniform float     _metallic;
     uniform float     _smoothness;
+
+    uniform int       _useEmission;
+    uniform vec4      _emissionColor;
+    uniform float     _emissionIntensity;
+    uniform sampler2D _emissionTex;
+    uniform int       _emissionUseParticleColor;
 
     // ---- Set by MTransparentStage / the renderer ----------------------------------
     uniform int       _lit;
@@ -60,6 +79,16 @@
             vec3 worldPos = getVertexPositionWorld();
             vec3 N        = normalize(getVertexNormalWorld());
             color *= meteorSurfaceLighting(worldPos, N, _cameraPos, _metallic, _smoothness);
+        }
+
+        if (_useEmission == 1)
+        {
+            // Unassigned texture slots bind white, so this is a no-op without one.
+            vec3 emission = _emissionColor.rgb * _emissionIntensity
+                          * texture(_emissionTex, v2fTexCoords).rgb;
+            if (_emissionUseParticleColor == 1)
+                emission *= getParticleColor().rgb;   // follows Start Color / Color over Lifetime
+            color += emission;
         }
 
         // Linear, HDR — blended into BUFFER_SCENE.

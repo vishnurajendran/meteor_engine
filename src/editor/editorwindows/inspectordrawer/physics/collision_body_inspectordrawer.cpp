@@ -56,6 +56,9 @@ void MCollisionBodyEntityInspectorDrawer::onDrawInspector(MSpatialEntity* target
     END_FIELD_DRAW()
     ImGui::EndDisabled();
 
+    // ---- Constraints -------------------------------------------------------
+    drawConstraintRows(body);
+
     // ---- Sensor ------------------------------------------------------------
     START_FIELD_DRAW("Is Sensor")
         bool sensor = body->isSensor.get();
@@ -72,6 +75,44 @@ void MCollisionBodyEntityInspectorDrawer::onDrawInspector(MSpatialEntity* target
     // ---- CoM (read-only, shown when body exists) ---------------------------
     if (auto* pb = body->getBasePhysicsBody())
         drawCenterOfMassRow(pb->getCenterOfMass());
+}
+
+// One "X [ ]  Y [ ]  Z [ ]" row. Checked = frozen.
+static void drawAxisFreezeRow(const char* label, const char* tip,
+                              Field<bool>& x, Field<bool>& y, Field<bool>& z)
+{
+    START_FIELD_DRAW(label, tip)
+        Field<bool>* axes[3] = { &x, &y, &z };
+        static constexpr const char* kAxisNames[3] = { "X", "Y", "Z" };
+        for (int i = 0; i < 3; ++i)
+        {
+            if (i > 0) ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
+            ImGui::PushID(i);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(kAxisNames[i]);
+            ImGui::SameLine();
+            bool v = axes[i]->get();
+            if (ImGui::Checkbox("##axis", &v)) axes[i]->set(v);
+            ImGui::PopID();
+        }
+    END_FIELD_DRAW()
+}
+
+void MCollisionBodyEntityInspectorDrawer::drawConstraintRows(MCollisionBodyEntity* body)
+{
+    // Only a dynamic body is moved by physics; the others ignore constraints.
+    ImGui::BeginDisabled(body->bodyType.get() != ECollisionBodyType::DynamicBody);
+    drawAxisFreezeRow("Freeze Position", "Stop movement along these world axes.",
+                      body->freezePositionX, body->freezePositionY, body->freezePositionZ);
+    drawAxisFreezeRow("Freeze Rotation", "Stop rotation around these world axes.",
+                      body->freezeRotationX, body->freezeRotationY, body->freezeRotationZ);
+    ImGui::EndDisabled();
+
+    const bool allFrozen = body->freezePositionX.get() && body->freezePositionY.get() && body->freezePositionZ.get()
+                        && body->freezeRotationX.get() && body->freezeRotationY.get() && body->freezeRotationZ.get();
+    if (allFrozen && body->bodyType.get() == ECollisionBodyType::DynamicBody)
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
+                           "Every axis frozen - ignored. Use a Static or Kinematic body.");
 }
 
 void MCollisionBodyEntityInspectorDrawer::drawContactEventRows(MCollisionBodyEntity* body)

@@ -55,6 +55,20 @@ class MCollisionBodyEntity : public MSpatialEntity, public IPhysicsCallbackRecei
     DECLARE_FIELD(restitution,       float,              0.3f)
     DECLARE_FIELD(friction,          float,              0.6f)
 
+    // Constraints (dynamic bodies): true = that world axis is frozen.
+    SCRIPT_BIND_PROP()
+    DECLARE_FIELD(freezePositionX,   bool,               false)
+    SCRIPT_BIND_PROP()
+    DECLARE_FIELD(freezePositionY,   bool,               false)
+    SCRIPT_BIND_PROP()
+    DECLARE_FIELD(freezePositionZ,   bool,               false)
+    SCRIPT_BIND_PROP()
+    DECLARE_FIELD(freezeRotationX,   bool,               false)
+    SCRIPT_BIND_PROP()
+    DECLARE_FIELD(freezeRotationY,   bool,               false)
+    SCRIPT_BIND_PROP()
+    DECLARE_FIELD(freezeRotationZ,   bool,               false)
+
     // 0 = Default. Clamped to [0, 31] in the physicsLayer onChange callback.
     SCRIPT_BIND_PROP()
     DECLARE_FIELD(physicsLayer,      int,                0)
@@ -81,6 +95,7 @@ public:
     void onAwake()                 override;
     void onStart()                 override;
     void onUpdate(float deltaTime) override;
+    void onFixedUpdate(float fixedDeltaTime) override;
     void onExit()                  override;
     void onPhysicsStepped(float fixedDeltaTime) override;
     void onPhysicsInterpolate(float alpha)      override;
@@ -222,18 +237,22 @@ public:
     }
 
     // ---- Constraint accessors ----------------------------------------------
+    // true = the axis is free (the opposite of the freeze fields). Writes the
+    // fields, so the change is saved and shows in the inspector.
     SCRIPT_BIND_FUNC()
     void setMovementConstraints(bool x, bool y, bool z)
     {
-        auto* b = getBasePhysicsBody();
-        if (b) b->setMovementConstraints(x, y, z);
+        freezePositionX = !x;
+        freezePositionY = !y;
+        freezePositionZ = !z;
     }
 
     SCRIPT_BIND_FUNC()
     void setRotationConstraints(bool x, bool y, bool z)
     {
-        auto* b = getBasePhysicsBody();
-        if (b) b->setRotationConstraints(x, y, z);
+        freezeRotationX = !x;
+        freezeRotationY = !y;
+        freezeRotationZ = !z;
     }
 
     // Return the subclass typed pointer as ICollisionBody*. Returns nullptr if
@@ -308,6 +327,29 @@ private:
     SVector3    currBodyPosition = SVector3(0.0f);
     SQuaternion currBodyRotation = glm::identity<SQuaternion>();
     bool        hasBodySnapshot  = false;   // false until a step has run for this body
+
+    // Body types:
+    //   Static    - fixed in the scene; never moves.
+    //   Kinematic - follows the entity (scripts move it with setPosition / setRotation).
+    //   Dynamic   - moved by physics; forces and gravity act on it.
+    // Only dynamic bodies copy their pose back onto the entity.
+    [[nodiscard]] bool isMovedByPhysics() const { return bodyType.get() == ECollisionBodyType::DynamicBody; }
+    // Moves a kinematic body to the entity's pose before a step.
+    void pushPoseToBody(float fixedDeltaTime);
+
+    // Static bodies are fixed once play has started: position / rotation
+    // setters are ignored with a warning (once per body). Until the first
+    // physics step a spawned static entity can still be placed - that step
+    // moves its body there once, then the pose is locked.
+    bool canChangeTransform() override;
+    bool staticPoseLocked = false;
+    bool warnedStaticMove = false;
+
+    // Gravity on or off and its scale are one Jolt setting (the gravity
+    // factor): off = 0, on = the scale.
+    void applyGravity();
+    // Pushes mass and the freeze fields to the body.
+    void applyMassAndConstraints();
 };
 
 #endif // COLLISION_BODY_ENTITY_H

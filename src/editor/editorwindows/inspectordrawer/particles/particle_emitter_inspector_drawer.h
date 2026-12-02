@@ -42,7 +42,7 @@ private:
     void drawModules(MParticleEmitter* emitter);
     void drawSettingsFields(IParticleSettings* settings);
 
-    enum class EAssetKind { Texture, Mesh };
+    enum class EAssetKind { Texture, Mesh, ParticleMaterial };
     // One asset picker per asset field, created on first draw. Keyed by the
     // field's address — a field at a recycled address just re-syncs its
     // picker from the field's value.

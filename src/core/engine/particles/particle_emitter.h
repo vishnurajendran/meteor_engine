@@ -7,6 +7,12 @@
 // Frame (simulate):
 //   ensurePoolSize → ageAndKill → spawn → every enabled module, in order
 //
+// Playback: play / pause / stop (EParticlePlayState). Stop only ends
+// emission - live particles finish their lifetime. Looping emitters emit for
+// as long as they play; with looping off, an emitter emits for one cycle of
+// `duration` seconds, then stops by itself. playOnStart starts it with the
+// scene.
+//
 //   ageAndKill and spawn are serial (they reorder the pool / bump counters).
 //   Modules may go parallel internally (MParallel::forEach).
 //
@@ -42,6 +48,9 @@ class MParticleEmitter : public MSpatialEntity
     // region, vars
     DECLARE_FIELD(maxParticles,    int,                      100)
     DECLARE_FIELD(autoSimulate,    bool,                     true)
+    DECLARE_FIELD(playOnStart,     bool,                     true)     // play when the scene starts
+    DECLARE_FIELD(looping,         bool,                     true)     // off: one cycle of `duration`, then stop
+    DECLARE_FIELD(duration,        float,                    5.0f)     // seconds per cycle
     DECLARE_FIELD(emissionRate,    float,                    10.0f)    // particles per second
     DECLARE_FIELD(emissionShape,   EParticleEmitterShape,    EParticleEmitterShape::Cone)
     DECLARE_FIELD(simulationSpace, EParticleSimulationSpace, EParticleSimulationSpace::Local)
@@ -77,6 +86,38 @@ public:
     // Kills every particle.
     SCRIPT_BIND_FUNC()
     void clear();
+
+    // ---- Playback ------------------------------------------------------------------
+
+    // Resumes after pause(); from stopped, starts a new cycle.
+    SCRIPT_BIND_FUNC()
+    void play();
+    // Freezes the particles where they are (no ageing, moving or spawning).
+    SCRIPT_BIND_FUNC()
+    void pause();
+    // Stops emitting. Live particles keep simulating until their lifetime ends.
+    SCRIPT_BIND_FUNC()
+    void stop();
+
+    SCRIPT_BIND_FUNC()
+    [[nodiscard]] bool isPlaying() const { return playState == EParticlePlayState::Playing; }
+    SCRIPT_BIND_FUNC()
+    [[nodiscard]] bool isPaused() const { return playState == EParticlePlayState::Paused; }
+    // Stopped, with particles still alive (or none).
+    SCRIPT_BIND_FUNC()
+    [[nodiscard]] bool isStopped() const { return playState == EParticlePlayState::Stopped; }
+    SCRIPT_BIND_FUNC()
+    [[nodiscard]] EParticlePlayState getPlayState() const { return playState; }
+
+    SCRIPT_BIND_FUNC()
+    [[nodiscard]] bool getLooping() const { return looping.get(); }
+    SCRIPT_BIND_FUNC()
+    void setLooping(bool value) { looping = value; }
+
+    SCRIPT_BIND_FUNC()
+    [[nodiscard]] float getDuration() const { return duration.get(); }
+    SCRIPT_BIND_FUNC()
+    void setDuration(float seconds) { duration = seconds < 0.0f ? 0.0f : seconds; }
 
     SCRIPT_BIND_FUNC()
     [[nodiscard]] int getAliveCount() const { return static_cast<int>(aliveCount); }
@@ -143,6 +184,7 @@ public:
     [[nodiscard]] IParticleRenderer* getRenderer() const { return activeRenderer; }
 
     // ---- Entity hooks ------------------------------------------------------------------
+    void onStart() override;
     void onUpdate(float deltaTime) override;
     void onExit() override;
     // Emission shape wireframe + direction arrow (editor only).
@@ -171,6 +213,9 @@ private:
     float    spawnAccumulator = 0.0f;             // fractional spawns carried across frames
     uint32_t spawnCounter     = 0;                // hashed into per-particle seeds
     float    elapsedTime      = 0.0f;
+
+    EParticlePlayState playState = EParticlePlayState::Playing;
+    float              cycleTime = 0.0f;              // seconds into the current cycle
 
     // Owned. Sorted by getSortingOrder() — sorted on attach, never per frame.
     std::vector<IParticleSimulator*> simulators;

@@ -10,6 +10,8 @@
 #include "core/engine/3d/staticmesh/staticmeshasset.h"
 #include "core/engine/particles/particle_emitter.h"
 #include "core/engine/particles/particle_registry.h"
+#include "core/engine/particles/particle_renderer.h"
+#include "core/graphics/core/material/MMaterialAsset.h"
 #include "core/engine/texture/textureasset.h"
 #include "core/memory/mnew.h"
 #include "core/utils/curve.h"
@@ -75,6 +77,40 @@ void MParticleEmitterInspectorDrawer::drawEmitter(MParticleEmitter* e)
         if (ImGui::SmallButton("Clear")) e->clear();
         ImGui::SameLine();
         if (ImGui::SmallButton("Burst 10")) e->emit(10);
+    END_FIELD_DRAW()
+
+    START_FIELD_DRAW("Playback", "Preview here; scripts call play(), pause() and stop().\n"
+                                 "Stop ends emission - live particles finish their lifetime.")
+        const char* state = e->isPlaying() ? "Playing" : e->isPaused() ? "Paused" : "Stopped";
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", state);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(e->isPaused() ? "Resume" : "Play")) e->play();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!e->isPlaying());
+        if (ImGui::SmallButton("Pause")) e->pause();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(e->isStopped());
+        if (ImGui::SmallButton("Stop")) e->stop();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Restart")) { e->stop(); e->clear(); e->play(); }
+    END_FIELD_DRAW()
+
+    START_FIELD_DRAW("Play On Start", "Start playing when the scene starts. Off: a script calls play().")
+        bool v = e->playOnStart.get();
+        if (ImGui::Checkbox("##v", &v)) e->playOnStart.set(v);
+    END_FIELD_DRAW()
+
+    START_FIELD_DRAW("Looping", "On: emit for as long as it plays.\nOff: emit for one Duration, then stop by itself.")
+        bool v = e->looping.get();
+        if (ImGui::Checkbox("##v", &v)) e->looping.set(v);
+    END_FIELD_DRAW()
+
+    START_FIELD_DRAW("Duration", "Seconds per cycle. With Looping off, the emitter stops after one cycle.")
+        float v = e->duration.get();
+        if (MInspectorField::DragFloat("##v", &v, 0.05f, 0.0f, 3600.0f, "%.2f s")) e->setDuration(v);
     END_FIELD_DRAW()
 
     START_FIELD_DRAW("Auto Simulate", "Step every frame. Off: only simulate(dt) from a script moves it.")
@@ -290,6 +326,10 @@ MAssetReferenceControl* MParticleEmitterInspectorDrawer::getAssetControl(const F
     if (kind == EAssetKind::Texture)
         control->canAcceptAssetFuncCallback = [](const TAssetHandle<MAsset>& asset)
         { return dynamic_cast<MTextureAsset*>(asset.get()) != nullptr; };
+    else if (kind == EAssetKind::ParticleMaterial)
+        // Only materials whose shader is a particle shader.
+        control->canAcceptAssetFuncCallback = [](const TAssetHandle<MAsset>& asset)
+        { return MParticleRendererBase::isParticleMaterial(dynamic_cast<MMaterialAsset*>(asset.get())); };
     else
         control->canAcceptAssetFuncCallback = [](const TAssetHandle<MAsset>& asset)
         { return dynamic_cast<MStaticMeshAsset*>(asset.get()) != nullptr; };
@@ -386,6 +426,21 @@ void MParticleEmitterInspectorDrawer::drawSettingsFields(IParticleSettings* sett
                 {
                     TAssetHandle<MStaticMeshAsset> handle = control->getAssetReference();
                     f->set(TAssetRef<MStaticMeshAsset>(handle));
+                }
+            END_FIELD_DRAW()
+        }
+        else if (auto* f = dynamic_cast<Field<TAssetRef<MMaterialAsset>>*>(field))
+        {
+            MAssetReferenceControl* control = getAssetControl(field, EAssetKind::ParticleMaterial);
+            const auto& cur = f->get();
+            if (control->getAssetReference().getAssetId() != cur.getAssetId())
+                control->setAssetReference(cur.getHandle());
+
+            START_FIELD_DRAW(label, tip)
+                if (control->drawControl(""))
+                {
+                    TAssetHandle<MMaterialAsset> handle = control->getAssetReference();
+                    f->set(TAssetRef<MMaterialAsset>(handle));
                 }
             END_FIELD_DRAW()
         }

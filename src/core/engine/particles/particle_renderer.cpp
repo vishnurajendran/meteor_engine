@@ -24,9 +24,11 @@
 #include "core/graphics/core/shader/shader.h"
 #include "core/graphics/core/shader/shaderasset.h"
 #include "core/memory/mnew.h"
+#include "core/utils/logger.h"
 #include "particle_emitter.h"
 
-static constexpr const char* PARTICLE_SHADER = "meteor_assets/engine_assets/shaders/default/particle.mesl";
+static constexpr const char* DEFAULT_PARTICLE_MATERIAL = "meteor_assets/engine_assets/materials/particles.material";
+static constexpr const char* PARTICLE_SHADER_BASE      = "particle_shader.glsl";   // base="..." of particle shaders
 
 // -----------------------------------------------------------------------------
 // Lifecycle
@@ -67,9 +69,9 @@ void MParticleRendererBase::cleanup()
         instanceCapacity = 0;
     }
 
-    delete material;
-    material       = nullptr;
-    materialShader = nullptr;
+    delete materialInstance;
+    materialInstance = nullptr;
+    defaultMaterial  = {};
 }
 
 void MParticleRendererBase::destroyGeometry()
@@ -105,16 +107,10 @@ SParticleFieldMeta MParticleRendererBase::getFieldMeta(const std::string& fieldN
                        "Z Axis: face the emitter's +Z (world +Z in Global space), turned by rotation.";
         return meta;
     }
-    if (fieldName == "texture")
-        meta.tooltip = "Multiplied with the particle colour. Empty: billboards draw a soft dot, meshes a flat colour.";
-    else if (fieldName == "blendMode")
-    {
-        meta.options = { "Alpha", "Additive" };
-        meta.tooltip = "Alpha: normal transparency, sorted back to front.\n"
-                       "Additive: adds light (fire, sparks, magic) — order doesn't matter, never sorted.";
-    }
-    else if (fieldName == "lit")
-        meta.tooltip = "Receive scene lighting. Off draws the colour at full brightness (usual for effects).";
+    if (fieldName == "material")
+        meta.tooltip = "Shader, texture, colour, blend mode (Alpha / Additive) and lighting.\n"
+                       "Needs a particle shader. Empty: particles.material (soft round dot).\n"
+                       "The particle colour (Start Color, Color over Lifetime) tints it.";
     else if (fieldName == "sortByDistance")
         meta.tooltip = "Alpha blend only: draw far particles first so near ones blend over them.\n"
                        "Costs a sort of every particle, every frame.";
@@ -206,46 +202,52 @@ void MParticleRendererBase::uploadInstances()
 // Material
 // -----------------------------------------------------------------------------
 
+bool MParticleRendererBase::isParticleMaterial(MMaterialAsset* asset)
+{
+    if (!asset) return false;
+    auto* assets = MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>();
+    if (!assets) return false;
+    const auto shaderAsset = assets->getAssetFromReference<MShaderAsset>(asset->getShaderPath());
+    return shaderAsset && shaderAsset->getBaseSourcePath().endsWith(PARTICLE_SHADER_BASE);
+}
+
 bool MParticleRendererBase::syncMaterial()
 {
-    // Looked up every frame (a map lookup) so a hot-reloaded shader is picked up.
-    const auto shaderAsset = MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>()
-        ->getAsset<MShaderAsset>(PARTICLE_SHADER);
-    MStandardShader* shader = shaderAsset ? shaderAsset->getShader() : nullptr;
-    if (!shader) return false;
+    auto* assets = MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>();
+    if (!assets) return false;
 
-    const MMaterial::ShadingMode shading = lit.get() ? MMaterial::ShadingMode::Lit : MMaterial::ShadingMode::Unlit;
-    if (!material)
+    // The assigned material - unless it isn't a particle material.
+    MMaterialAsset* asset = material.get().resolve();
+    if (asset && !isParticleMaterial(asset))
     {
-        material = mnew<MMaterial>(shader, shading);
-        material->setDoubleSided(true);                               // quads seen from behind, thin meshes
-        material->setRenderMode(MMaterial::RenderMode::Transparent);  // only the transparent stage draws instanced items
+        const SString id = material.get().getAssetId();
+        if (warnedMaterialId != id)
+        {
+            warnedMaterialId = id;
+            MWARN("Particle renderer: material '" + asset->getPath() + "' doesn't use a particle shader "
+                  "(base particle_shader.glsl) - drawing with particles.material instead.");
+        }
+        asset = nullptr;
     }
-    else if (shader != materialShader)
+    if (!asset)
     {
-        material->updateShader(shader, shading);
+        if (!defaultMaterial) defaultMaterial = assets->getAsset<MMaterialAsset>(DEFAULT_PARTICLE_MATERIAL);
+        asset = defaultMaterial.get();
     }
-    materialShader = shader;
 
-    material->setBlendMode(blendMode.get() == 1 ? MMaterial::BlendMode::Additive : MMaterial::BlendMode::Alpha);
+    MMaterial* source = asset ? asset->getMaterial() : nullptr;
+    if (!source || !source->isValid()) return false;
 
-    // Texture reference in the form materials store: "guid:<id>" or a path.
-    const auto& ref = texture.get();
-    ref.resolve();
-    const bool    hasTexture = !ref.getAssetId().empty() || !ref.getPath().empty();
-    const SString refStr     = !ref.getAssetId().empty() ? SString(ASSET_REF_GUID_PREFIX) + ref.getAssetId()
-                                                         : ref.getPath();
+    // Follow the asset every frame (a small copy) so material edits and shader
+    // hot reloads show up live, then add what belongs to this renderer.
+    if (!materialInstance) materialInstance = source->clone();
+    else                   materialInstance->copyFrom(*source);
+
+    materialInstance->setRenderMode(MMaterial::RenderMode::Transparent);   // only the transparent stage draws instanced items
 
     SShaderPropertyValue v;
-    v.setTextureReference(refStr);               material->setProperty("_albedo", v);
-    v = {}; v.setBoolValue(hasTexture);          material->setProperty("_useAlbedoTex", v);
-    v = {}; v.setColVal(glm::vec4(1.0f));        material->setProperty("_color", v);
-    // _lit drives the shading mode the transparent stage reads (MMaterial::getShadingMode).
-    v = {}; v.setBoolValue(lit.get());           material->setProperty("_lit", v);
-    v = {}; v.setBoolValue(useBillboards());     material->setProperty("_isSprite", v);
-    v = {}; v.setIntVal(getShaderAlignmentMode()); material->setProperty("_alignment", v);
-    v = {}; v.setFloatVal(0.0f);                 material->setProperty("_metallic", v);
-    v = {}; v.setFloatVal(0.0f);                 material->setProperty("_smoothness", v);
+    v.setBoolValue(useBillboards());              materialInstance->setProperty("_isSprite", v);
+    v = {}; v.setIntVal(getShaderAlignmentMode()); materialInstance->setProperty("_alignment", v);
     return true;
 }
 
@@ -269,7 +271,7 @@ void MParticleRendererBase::prepare(std::span<const SParticleData> particles)
 
     // ---- Sort back to front (alpha only) -----------------------------------------
     // Additive blending is order-independent (a + b == b + a), so it skips this.
-    const bool alpha = blendMode.get() != 1;
+    const bool alpha = !materialInstance || materialInstance->getBlendMode() != MMaterial::BlendMode::Additive;
     if (alpha && sortByDistance.get() && count > 1)
     {
         auto* views  = MEngineSubsystemRegistry::getSubsystem<MViewManagement>();
@@ -363,7 +365,7 @@ void MParticleRendererBase::submitRenderItem(IRenderItemCollector* collector)
         item.vertexCount   = g.vertexCount;
         item.instanceCount = static_cast<int>(particles.size());
         item.transform     = model;
-        item.material      = material;
+        item.material      = materialInstance;
         item.bounds        = worldBounds;
         item.castsShadow   = false;   // transparent — the shadow pass never sees it
         item.sortOrder     = static_cast<int>(ERenderStageOrder::RS_Transparent);

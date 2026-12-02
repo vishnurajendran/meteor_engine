@@ -41,6 +41,7 @@ float MJoltSphereCollision::setRadius(const float& radius)
     // EActivation::DontActivate — leaves sleeping bodies asleep after the swap.
     joltBodyInterface.SetShape(joltBodyID, result.Get(), /*inUpdateMassProperties=*/true,
                                JPH::EActivation::DontActivate);
+    applyMassProperties();   // SetShape(..., true) reset mass to the shape density
 
     return radius;
 }

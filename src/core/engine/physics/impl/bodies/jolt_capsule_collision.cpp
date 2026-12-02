@@ -92,4 +92,5 @@ void MJoltCapsuleCollision::rebuildShape()
     }
 
     joltBodyInterface.SetShape(joltBodyID, finalResult.Get(), true, JPH::EActivation::DontActivate);
+    applyMassProperties();   // SetShape(..., true) reset mass to the shape density
 }

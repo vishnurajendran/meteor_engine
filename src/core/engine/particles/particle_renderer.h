@@ -25,7 +25,7 @@
 
 #include "core/engine/assetmanagement/asset/asset_ref_handle.h"
 #include "core/engine/assetmanagement/asset/field_asset_ref_types.h"
-#include "core/engine/texture/textureasset.h"
+#include "core/graphics/core/material/MMaterialAsset.h"
 #include "core/graphics/core/render-pipeline/interfaces/drawable_interface.h"
 #include "core/object/object.h"
 #include "core/utils/aabb.h"
@@ -78,9 +78,9 @@ class MParticleRendererBase : public MObject, public IParticleRenderer, public I
 {
     DEFINE_OBJECT_SUBCLASS(MParticleRendererBase)
 
-    DECLARE_FIELD(texture,        TAssetRef<MTextureAsset>, {})
-    DECLARE_FIELD(blendMode,      int,  0)       // 0 Alpha — 1 Additive
-    DECLARE_FIELD(lit,            bool, false)
+    // Surface: shader, texture, colour, blend mode, lighting. Must use a
+    // particle shader (base particle_shader.glsl). Empty: particles.material.
+    DECLARE_FIELD(material,       TAssetRef<MMaterialAsset>, {})
     DECLARE_FIELD(sortByDistance, bool, true)    // back to front — alpha blend only
     DECLARE_FIELD(alignment,      int,  0)       // EParticleAlignment — int so the generic inspector shows a combo
 
@@ -100,6 +100,11 @@ public:
     [[nodiscard]] SParticleFieldMeta getFieldMeta(const std::string& fieldName) const override;
 
     [[nodiscard]] const AABB& getBounds() const { return worldBounds; }
+
+    // True when the material's shader is written for particles (its .mesl
+    // has base="...particle_shader.glsl"), so it reads the per-particle
+    // instance data. Other materials would draw every particle at the emitter.
+    [[nodiscard]] static bool isParticleMaterial(MMaterialAsset* asset);
 
 protected:
     struct SGeometry
@@ -140,8 +145,12 @@ private:
     void ensureInstanceBuffer();
     void uploadInstances();
 
-    MMaterial* material       = nullptr;   // owned
-    MStandardShader*   materialShader = nullptr;   // owned by the shader asset
+    // The material in use, copied from the asset every frame (so editor
+    // changes show live) plus this renderer's own values (_isSprite,
+    // _alignment). Per renderer: emitters can share one .material.
+    MMaterial*                   materialInstance = nullptr;   // owned
+    TAssetHandle<MMaterialAsset> defaultMaterial;              // particles.material, kept loaded
+    SString                      warnedMaterialId;             // warned once about this non-particle material
 
     unsigned int instanceVBO      = 0;
     size_t       instanceCapacity = 0;      // in instances, not bytes

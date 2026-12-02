@@ -1,0 +1,21 @@
+<material name="Particles">
+    <shaderPathField>meteor_assets/engine_assets/shaders/default/particle.mesl</shaderPathField>
+    <shadingModeStr>unlit</shadingModeStr>
+    <renderModeStr>transparent</renderModeStr>
+    <blendModeStr>alpha</blendModeStr>
+    <doubleSided>true</doubleSided>
+    <writeDepth>false</writeDepth>
+    <properties>
+        <property key="_color" type="color" value="(1,1,1,1)"/>
+        <property key="_useAlbedoTex" type="bool" value="False"/>
+        <property key="_albedo" type="tex2d" value=""/>
+        <property key="_useEmission" type="bool" value="False"/>
+        <property key="_emissionColor" type="color" value="(1,1,1,1)"/>
+        <property key="_emissionIntensity" type="float" value="2"/>
+        <property key="_emissionTex" type="tex2d" value=""/>
+        <property key="_emissionUseParticleColor" type="bool" value="True"/>
+        <property key="_lit" type="bool" value="False"/>
+        <property key="_metallic" type="float" value="0"/>
+        <property key="_smoothness" type="float" value="0"/>
+    </properties>
+</material>

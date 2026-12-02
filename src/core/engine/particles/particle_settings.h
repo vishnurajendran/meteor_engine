@@ -8,7 +8,7 @@
 //
 // Field types the particle inspector draws:
 //   bool, int, float, SVector3, SCurve, SGradient,
-//   TAssetRef<MTextureAsset>, TAssetRef<MStaticMeshAsset>
+//   TAssetRef<MTextureAsset>, TAssetRef<MStaticMeshAsset>, TAssetRef<MMaterialAsset>
 //
 #pragma once
 #ifndef METEOR_ENGINE_PARTICLE_SETTINGS_H
