@@ -53,7 +53,7 @@ void MMeshCollisionBody::setupShapeCallbacks()
 
 void MMeshCollisionBody::onFixedUpdate(float dt)
 {
-    MSpatialEntity::onFixedUpdate(dt);
+    MCollisionBodyEntity::onFixedUpdate(dt);   // scripts, kinematic / static pose
     if (!initialized || physicsBody) return;
 
     if (auto* child = findMeshEntityChild())

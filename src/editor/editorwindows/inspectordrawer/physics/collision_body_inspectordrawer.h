@@ -34,6 +34,9 @@ protected:
     // "Collision Events" / "Trigger Events" checkboxes.
     static void drawContactEventRows(class MCollisionBodyEntity* body);
 
+    // Freeze Position / Freeze Rotation, X Y Z checkboxes each.
+    static void drawConstraintRows(class MCollisionBodyEntity* body);
+
     // "Linear Drag" / "Angular Drag".
     static void drawDampingRows(class MCollisionBodyEntity* body);
 

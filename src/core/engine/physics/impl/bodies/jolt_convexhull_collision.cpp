@@ -48,5 +48,6 @@ bool MJoltConvexHullCollision::setPoints(const std::vector<SVector3>& points)
     }
 
     joltBodyInterface.SetShape(joltBodyID, result.Get(), true, JPH::EActivation::DontActivate);
+    applyMassProperties();   // SetShape(..., true) reset mass to the shape density
     return true;
 }

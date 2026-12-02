@@ -67,6 +67,19 @@ const std::unordered_map<SString, SShaderPropertyValue>& MMaterial::getPropertie
     return properties;
 }
 
+void MMaterial::copyFrom(const MMaterial& other)
+{
+    if (&other == this) return;
+    shader        = other.shader;
+    shadingMode   = other.shadingMode;
+    properties    = other.properties;
+    propertyOrder = other.propertyOrder;
+    renderMode    = other.renderMode;
+    blendMode     = other.blendMode;
+    doubleSided   = other.doubleSided;
+    writeDepth    = other.writeDepth;
+}
+
 MMaterial* MMaterial::clone() const
 {
     auto* inst = mnew<MMaterial>(shader, shadingMode);

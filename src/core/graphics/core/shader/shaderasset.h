@@ -54,6 +54,10 @@ private:
     // itself is destroyed. Once reloads notify dependent materials, these can
     // be deleted right after the swap instead.
     std::vector<MShaderBase*> retiredShaders;
+
+    // The .mesl's base="..." source (e.g. the particle base), "" when none.
+    // From the last good load.
+    SString baseSourcePath;
 private:
     // Reads the shader (and its base source, if any) through the active asset
     // source. On success swaps in the new shader; on failure keeps the last
@@ -80,6 +84,9 @@ public:
     [[nodiscard]] MShaderBase* getShaderBase() const { return shader; }
     // From the last good load. Decides the asset browser icon too.
     [[nodiscard]] bool isComputeShader() const;
+    // base="..." of the .mesl - tells which pipeline the shader is written for
+    // (particle_shader.glsl shaders read per-particle instance data).
+    [[nodiscard]] const SString& getBaseSourcePath() const { return baseSourcePath; }
 
     bool requestReload() override { loadShader(); return valid; }
 };

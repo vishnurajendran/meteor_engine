@@ -42,4 +42,5 @@ void MJoltBoxCollision::setBounds(const AABB& aabb)
     // Pass EActivation::Activate if a bounds change should always wake the body.
     joltBodyInterface.SetShape(joltBodyID, result.Get(), /*inUpdateMassProperties=*/true,
                                JPH::EActivation::DontActivate);
+    applyMassProperties();   // SetShape(..., true) reset mass to the shape density
 }

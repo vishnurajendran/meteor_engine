@@ -40,6 +40,18 @@ enum class EParticleSimulationSpace
     Global,
 };
 
+// Emitter playback (MParticleEmitter::play / pause / stop).
+//   Playing - emitting, and live particles simulate.
+//   Paused  - frozen: nothing ages, moves or spawns.
+//   Stopped - not emitting; live particles keep going until they die.
+SCRIPT_BIND_ENUM()
+enum class EParticlePlayState
+{
+    Stopped,
+    Playing,
+    Paused,
+};
+
 // One particle. Stored by value in the emitter's pool — the whole pool is
 // one contiguous array, so modules stream through it without chasing
 // pointers. About 120 bytes.

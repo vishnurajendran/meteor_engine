@@ -22,8 +22,14 @@ void MMiniAudioSource::init()
         return;
     }
 
+    applyAttenuationModel();
     MLOG("MMiniAudioSource:: Initialized audio source");
     initialized = true;
+}
+
+void MMiniAudioSource::applyAttenuationModel()
+{
+    ma_sound_set_attenuation_model(&soundHandle, ma_attenuation_model_linear);
 }
 
 void MMiniAudioSource::tick(const float& deltaTime)
@@ -60,6 +66,7 @@ void MMiniAudioSource::setClip(IAudioClip* inClip)
         // Reinitialize as a silent/empty source so the handle stays valid.
         ma_sound_init_from_data_source(engineHandle, nullptr,
             MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, &soundHandle);
+        applyAttenuationModel();
         MLOG("MMiniAudioSource:: Successfully reset clip");
         return;
     }
@@ -81,6 +88,7 @@ void MMiniAudioSource::setClip(IAudioClip* inClip)
         MERROR("MMiniAudioSource:: Failed to set sound clip");
         return;
     }
+    applyAttenuationModel();
     MLOG("MMiniAudioSource:: Successfully set clip");
 }
 

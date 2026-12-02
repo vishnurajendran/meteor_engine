@@ -149,6 +149,9 @@ void MJoltPhysicsEngine::tick(float fixedDeltaTime)
 
 void MJoltPhysicsEngine::dispatchPendingEvents()
 {
+    // Bodies are unlocked now: removals can tell sleeping from separating.
+    if (bodyInterface) contactListener.resolveRemovals(*bodyInterface);
+
     std::vector<SPendingContactEvent> events;
     contactListener.drainPendingEvents(events);
 

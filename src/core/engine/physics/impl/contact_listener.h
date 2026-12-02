@@ -61,96 +61,124 @@ public:
                         const JPH::ContactManifold& inManifold,
                         JPH::ContactSettings&) override
     {
-        const bool isTrigger = inBody1.IsSensor() || inBody2.IsSensor();
+        // Jolt reports contacts per sub-shape pair (one per mesh triangle or
+        // compound child), but events are per body pair: Start only for the
+        // pair's first sub-shape contact, otherwise it's a Stay.
+        const uint64_t key = makePairKey(inBody1.GetID(), inBody2.GetID());
+        bool first     = false;
+        bool isTrigger = false;
+        bool sendStay  = false;
+        {
+            std::lock_guard lock(stateMutex);
+            SPairState& state = activePairs[key];
+            // A dormant pair (its body slept) waking up is a continuation, not a Start.
+            first = state.contactCount++ == 0 && !state.dormant;
+            state.dormant = false;
+            state.body1   = inBody1.GetID();
+            state.body2   = inBody2.GetID();
+            if (first)
+                state.isTrigger = inBody1.IsSensor() || inBody2.IsSensor();
+            isTrigger = state.isTrigger;
+            sendStay  = markStayed(key, state);   // Start counts as this step's Stay
+        }
 
-        if (isTrigger)
-        {
-            // Track this pair so OnContactRemoved knows to fire TriggerEnd.
-            // TRADEOFF — keyed by body index pair, not SubShapeIDPair. For compound
-            // shapes with multiple sub-shapes the last add wins; upgrade the key to
-            // SubShapeIDPair.GetHash() if compound shape support is needed.
-            const uint64_t key = makePairKey(inBody1.GetID(), inBody2.GetID());
-            {
-                std::lock_guard lock(stateMutex);
-                activeTriggerPairs.insert(key);
-            }
-            queueTriggerContact(inBody1, inBody2, inManifold,
-                                SPendingContactEvent::EType::TriggerStart);
-        }
-        else
-        {
-            queueCollisionContact(inBody1, inBody2, inManifold,
-                                  SPendingContactEvent::EType::CollisionStart);
-        }
+        if (first)
+            queueContact(inBody1, inBody2, inManifold, isTrigger,
+                         isTrigger ? SPendingContactEvent::EType::TriggerStart
+                                   : SPendingContactEvent::EType::CollisionStart);
+        else if (sendStay)
+            queueContact(inBody1, inBody2, inManifold, isTrigger,
+                         isTrigger ? SPendingContactEvent::EType::TriggerStay
+                                   : SPendingContactEvent::EType::CollisionStay);
     }
 
     void OnContactPersisted(const JPH::Body& inBody1, const JPH::Body& inBody2,
                             const JPH::ContactManifold& inManifold,
                             JPH::ContactSettings&) override
     {
-        const bool isTrigger = inBody1.IsSensor() || inBody2.IsSensor();
-
-        if (isTrigger)
-            queueTriggerContact(inBody1, inBody2, inManifold,
-                                SPendingContactEvent::EType::TriggerStay);
-        else
-            queueCollisionContact(inBody1, inBody2, inManifold,
-                                  SPendingContactEvent::EType::CollisionStay);
+        // One Stay per body pair per step, however many sub-shapes touch.
+        const uint64_t key = makePairKey(inBody1.GetID(), inBody2.GetID());
+        bool isTrigger = false;
+        {
+            std::lock_guard lock(stateMutex);
+            const auto it = activePairs.find(key);
+            if (it == activePairs.end()) return;   // never started - nothing to continue
+            if (!markStayed(key, it->second)) return;
+            isTrigger = it->second.isTrigger;
+        }
+        queueContact(inBody1, inBody2, inManifold, isTrigger,
+                     isTrigger ? SPendingContactEvent::EType::TriggerStay
+                               : SPendingContactEvent::EType::CollisionStay);
     }
 
     void OnContactRemoved(const JPH::SubShapeIDPair& inSubShapePair) override
     {
-        // No Body references or manifold available here — only IDs.
-        const uint32_t key1 = inSubShapePair.GetBody1ID().GetIndex();
-        const uint32_t key2 = inSubShapePair.GetBody2ID().GetIndex();
+        // Bodies are locked here, and Jolt also calls this when a body merely
+        // falls asleep. Decide after Update (resolveRemovals), when the bodies
+        // can be inspected.
+        std::lock_guard lock(stateMutex);
+        removedThisStep.push_back(inSubShapePair);
+    }
 
-        IPhysicsCallbackReceiver* recv1 = lookupReceiver(key1);
-        IPhysicsCallbackReceiver* recv2 = lookupReceiver(key2);
-        if (!recv1 && !recv2) return;
+    // -----------------------------------------------------------------------
+    // Called by MJoltPhysicsEngine::tick() on the main thread after Update(),
+    // before drainPendingEvents. Turns this step's removals into End events -
+    // except for bodies that only went to sleep: a body resting on the floor
+    // (or inside a trigger) is still touching it. Such pairs stay "dormant"
+    // and end only if the body wakes up somewhere else.
+    // -----------------------------------------------------------------------
 
-        // Always resolve the pair, even if nobody wants the event: the set must
-        // not keep stale pairs, and it decides Trigger vs Collision End.
-        const uint64_t pairKey = makePairKey(inSubShapePair.GetBody1ID(),
-                                             inSubShapePair.GetBody2ID());
-        bool wasTrigger = false;
+    void resolveRemovals(const JPH::BodyInterface& bodies)
+    {
+        std::vector<JPH::SubShapeIDPair> removed;
         {
             std::lock_guard lock(stateMutex);
-            wasTrigger = activeTriggerPairs.erase(pairKey) > 0;
+            removed.swap(removedThisStep);
         }
 
-        if (wasTrigger)
+        for (const JPH::SubShapeIDPair& pair : removed)
         {
-            if (recv1 && recv1->wantsTriggerEvents())
+            const uint64_t key = makePairKey(pair.GetBody1ID(), pair.GetBody2ID());
+            const bool asleep  = isRestingPair(bodies, pair.GetBody1ID(), pair.GetBody2ID());
+            bool ended = false;
+            bool wasTrigger = false;
             {
-                SOverlapData d;
-                d.thisEntity  = recv1->getEntity();
-                d.otherEntity = recv2 ? recv2->getEntity() : nullptr;
-                pushEvent({ SPendingContactEvent::EType::TriggerEnd, recv1, {}, d });
+                std::lock_guard lock(stateMutex);
+                const auto it = activePairs.find(key);
+                if (it == activePairs.end()) continue;
+                if (--it->second.contactCount > 0) continue;   // other sub-shapes still touch
+                if (asleep)
+                {
+                    it->second.dormant = true;                // keep it; no End
+                    continue;
+                }
+                wasTrigger = it->second.isTrigger;
+                activePairs.erase(it);
+                ended = true;
             }
-            if (recv2 && recv2->wantsTriggerEvents())
-            {
-                SOverlapData d;
-                d.thisEntity  = recv2->getEntity();
-                d.otherEntity = recv1 ? recv1->getEntity() : nullptr;
-                pushEvent({ SPendingContactEvent::EType::TriggerEnd, recv2, {}, d });
-            }
+            if (ended)
+                queueEnd(pair.GetBody1ID(), pair.GetBody2ID(), wasTrigger);
         }
-        else
+
+        // Dormant pairs whose bodies are awake again but were not re-detected
+        // this step have separated (or a body was destroyed).
+        std::vector<std::pair<uint64_t, SPairState>> dormant;
         {
-            if (recv1 && recv1->wantsCollisionEvents())
+            std::lock_guard lock(stateMutex);
+            for (const auto& [key, state] : activePairs)
+                if (state.dormant && state.contactCount == 0)
+                    dormant.emplace_back(key, state);
+        }
+        for (const auto& [key, state] : dormant)
+        {
+            if (isRestingPair(bodies, state.body1, state.body2)) continue;
             {
-                SCollisionData d;
-                d.thisEntity  = recv1->getEntity();
-                d.otherEntity = recv2 ? recv2->getEntity() : nullptr;
-                pushEvent({ SPendingContactEvent::EType::CollisionEnd, recv1, d, {} });
+                std::lock_guard lock(stateMutex);
+                const auto it = activePairs.find(key);
+                if (it == activePairs.end() || !it->second.dormant || it->second.contactCount > 0) continue;
+                activePairs.erase(it);
             }
-            if (recv2 && recv2->wantsCollisionEvents())
-            {
-                SCollisionData d;
-                d.thisEntity  = recv2->getEntity();
-                d.otherEntity = recv1 ? recv1->getEntity() : nullptr;
-                pushEvent({ SPendingContactEvent::EType::CollisionEnd, recv2, d, {} });
-            }
+            queueEnd(state.body1, state.body2, state.isTrigger);
         }
     }
 
@@ -163,6 +191,12 @@ public:
         std::lock_guard lock(stateMutex);
         out = std::move(pendingEvents);
         pendingEvents.clear();
+
+        // A new step: every pair may send one Stay again.
+        for (const uint64_t key : stayedPairs)
+            if (const auto it = activePairs.find(key); it != activePairs.end())
+                it->second.stayedThisStep = false;
+        stayedPairs.clear();
     }
 
 private:
@@ -188,6 +222,74 @@ private:
         return (static_cast<uint64_t>(a) << 32) | b;
     }
 
+    // Per body pair (see makePairKey), while any of its sub-shapes touch.
+    struct SPairState
+    {
+        int  contactCount   = 0;      // touching sub-shape pairs
+        bool isTrigger      = false;  // decided when the pair starts
+        bool stayedThisStep = false;  // Start / Stay already queued this step
+        bool dormant        = false;  // contacts dropped because a body slept
+        JPH::BodyID body1;
+        JPH::BodyID body2;
+    };
+
+    // Both bodies still exist and neither is moving (static, or asleep).
+    static bool isRestingPair(const JPH::BodyInterface& bodies, JPH::BodyID id1, JPH::BodyID id2)
+    {
+        auto resting = [&bodies](JPH::BodyID id)
+        {
+            if (id.IsInvalid() || !bodies.IsAdded(id)) return false;   // gone: the contact really ended
+            return bodies.GetMotionType(id) == JPH::EMotionType::Static || !bodies.IsActive(id);
+        };
+        return resting(id1) && resting(id2);
+    }
+
+    void queueEnd(JPH::BodyID id1, JPH::BodyID id2, bool wasTrigger)
+    {
+        IPhysicsCallbackReceiver* recv1 = lookupReceiver(id1.GetIndex());
+        IPhysicsCallbackReceiver* recv2 = lookupReceiver(id2.GetIndex());
+
+        auto send = [this, wasTrigger](IPhysicsCallbackReceiver* self, IPhysicsCallbackReceiver* other)
+        {
+            if (!self) return;
+            if (wasTrigger)
+            {
+                if (!self->wantsTriggerEvents()) return;
+                SOverlapData d;
+                d.thisEntity  = self->getEntity();
+                d.otherEntity = other ? other->getEntity() : nullptr;
+                pushEvent({ SPendingContactEvent::EType::TriggerEnd, self, {}, d });
+            }
+            else
+            {
+                if (!self->wantsCollisionEvents()) return;
+                SCollisionData d;
+                d.thisEntity  = self->getEntity();
+                d.otherEntity = other ? other->getEntity() : nullptr;
+                pushEvent({ SPendingContactEvent::EType::CollisionEnd, self, d, {} });
+            }
+        };
+        send(recv1, recv2);
+        send(recv2, recv1);
+    }
+
+    // Caller holds stateMutex. True the first time per step.
+    bool markStayed(uint64_t key, SPairState& state)
+    {
+        if (state.stayedThisStep) return false;
+        state.stayedThisStep = true;
+        stayedPairs.push_back(key);
+        return true;
+    }
+
+    void queueContact(const JPH::Body& body1, const JPH::Body& body2,
+                      const JPH::ContactManifold& manifold, bool isTrigger,
+                      SPendingContactEvent::EType type)
+    {
+        if (isTrigger) queueTriggerContact(body1, body2, manifold, type);
+        else           queueCollisionContact(body1, body2, manifold, type);
+    }
+
     void queueCollisionContact(const JPH::Body& body1, const JPH::Body& body2,
                                const JPH::ContactManifold& manifold,
                                SPendingContactEvent::EType type)
@@ -201,7 +303,9 @@ private:
         const bool send2 = recv2 && recv2->wantsCollisionEvents();
         if (!send1 && !send2) return;
 
-        // mWorldSpaceNormal points from body2 toward body1 in Jolt.
+        // Jolt: mWorldSpaceNormal is the direction to push body2 out, i.e. it
+        // points from body1 toward body2. SCollisionData wants "from the other
+        // body toward this body", so body1 gets it negated, body2 as is.
         const JPH::Vec3 n = manifold.mWorldSpaceNormal;
 
         const bool hasContacts = manifold.mRelativeContactPointsOn1.size() > 0;
@@ -211,7 +315,7 @@ private:
             SCollisionData d;
             d.thisEntity    = recv1->getEntity();
             d.otherEntity   = recv2 ? recv2->getEntity() : nullptr;
-            d.contactNormal = { n.GetX(), n.GetY(), n.GetZ() };
+            d.contactNormal = { -n.GetX(), -n.GetY(), -n.GetZ() };
             d.penetration   = manifold.mPenetrationDepth;
             if (hasContacts)
             {
@@ -226,7 +330,7 @@ private:
             SCollisionData d;
             d.thisEntity    = recv2->getEntity();
             d.otherEntity   = recv1 ? recv1->getEntity() : nullptr;
-            d.contactNormal = { -n.GetX(), -n.GetY(), -n.GetZ() }; // flipped for body2
+            d.contactNormal = { n.GetX(), n.GetY(), n.GetZ() };
             d.penetration   = manifold.mPenetrationDepth;
             if (hasContacts)
             {
@@ -292,8 +396,10 @@ private:
     // Separating them would require a lock-ordering discipline to avoid deadlocks.
     std::mutex stateMutex;
 
-    std::vector<SPendingContactEvent> pendingEvents;   // drained each tick
-    std::unordered_set<uint64_t>      activeTriggerPairs; // body-pair keys for in-flight triggers
+    std::vector<SPendingContactEvent>        pendingEvents;   // drained each tick
+    std::unordered_map<uint64_t, SPairState> activePairs;     // body pairs in contact
+    std::vector<uint64_t>                    stayedPairs;     // pairs to reset at the next drain
+    std::vector<JPH::SubShapeIDPair>         removedThisStep; // resolved after Update (resolveRemovals)
 };
 
 #endif //CONTACT_LISTENER_H

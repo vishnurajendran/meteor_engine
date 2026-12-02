@@ -43,6 +43,12 @@ public:
     void internal_testClip(SString clipPath);
 
 private:
+    // Linear distance attenuation: full volume up to the min distance, silent
+    // at the max distance and beyond. (miniaudio's default, inverse, only
+    // clamps at the max distance, so sources stayed audible past it.)
+    // Applied after every (re)initialisation of soundHandle.
+    void applyAttenuationModel();
+
     ma_engine* engineHandle = nullptr;
     ma_sound soundHandle = {};
     bool initialized = false;

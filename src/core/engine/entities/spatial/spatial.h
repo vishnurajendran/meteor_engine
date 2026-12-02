@@ -113,6 +113,7 @@ public:
     SCRIPT_BIND_FUNC()
     void setRelativePosition(const SVector3& p)
     {
+        if (!canChangeTransform()) return;
         relativePosition = p;
         updateTransforms();
     }
@@ -120,6 +121,7 @@ public:
     SCRIPT_BIND_FUNC()
     void setRelativeRotation(const SQuaternion& r)
     {
+        if (!canChangeTransform()) return;
         relativeRotation = r;
         updateTransforms();
     }
@@ -248,6 +250,10 @@ private:
     void deserialiseBehaviourTuning(const pugi::xml_node& node);
 
 protected:
+    // Position / rotation setters ask this first; false ignores the change.
+    // Static collision bodies refuse while the game runs (see MCollisionBodyEntity).
+    virtual bool canChangeTransform() { return true; }
+
     void onSerialise(pugi::xml_node& node) override;
     void onDeserialise(const pugi::xml_node& node) override;
 

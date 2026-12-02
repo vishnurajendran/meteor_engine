@@ -74,6 +74,14 @@ MParticleEmitter::~MParticleEmitter()
 // Entity hooks
 // -----------------------------------------------------------------------------
 
+void MParticleEmitter::onStart()
+{
+    MSpatialEntity::onStart();
+    playState = EParticlePlayState::Stopped;   // play() then starts a fresh cycle
+    if (playOnStart.get())
+        play();
+}
+
 void MParticleEmitter::onUpdate(float deltaTime)
 {
     MSpatialEntity::onUpdate(deltaTime);
@@ -107,7 +115,7 @@ SParticleSimContext MParticleEmitter::getSimContext() const
 
 void MParticleEmitter::simulate(float dt)
 {
-    if (dt <= 0.0f) return;
+    if (dt <= 0.0f || playState == EParticlePlayState::Paused) return;
 
     ensurePoolSize();      // one compare per frame — reallocates only when maxParticles changed
     elapsedTime += dt;
@@ -115,11 +123,24 @@ void MParticleEmitter::simulate(float dt)
 
     ageAndKill(dt);        // serial — swap-and-pop reorders the pool
 
-    // Rate accumulator: 10/s at 60 fps is 0.166 per frame — carry the fraction.
-    spawnAccumulator += std::max(0.0f, emissionRate.get()) * dt;
-    const auto wanted = static_cast<uint32_t>(spawnAccumulator);
-    spawnAccumulator -= static_cast<float>(wanted);
-    spawnParticles(wanted, ctx);   // serial — bumps aliveCount and the seed counter
+    if (playState == EParticlePlayState::Playing)
+    {
+        // A one-shot cycle only emits for what is left of its duration.
+        const float cycleLength = std::max(0.0f, duration.get());
+        const float emitTime    = looping.get() ? dt : std::clamp(cycleLength - cycleTime, 0.0f, dt);
+        cycleTime += dt;
+
+        // Rate accumulator: 10/s at 60 fps is 0.166 per frame — carry the fraction.
+        spawnAccumulator += std::max(0.0f, emissionRate.get()) * emitTime;
+        const auto wanted = static_cast<uint32_t>(spawnAccumulator);
+        spawnAccumulator -= static_cast<float>(wanted);
+        spawnParticles(wanted, ctx);   // serial — bumps aliveCount and the seed counter
+
+        if (!looping.get() && cycleTime >= cycleLength)
+            playState = EParticlePlayState::Stopped;   // the cycle is over; live particles finish
+        else if (looping.get() && cycleLength > 0.0f && cycleTime >= cycleLength)
+            cycleTime = std::fmod(cycleTime, cycleLength);
+    }
 
     const std::span<SParticleData> alive(particlePool.data(), aliveCount);
     for (const IParticleSimulator* sim : simulators)
@@ -137,6 +158,34 @@ void MParticleEmitter::emit(int count)
 void MParticleEmitter::clear()
 {
     aliveCount       = 0;
+    spawnAccumulator = 0.0f;
+}
+
+void MParticleEmitter::play()
+{
+    if (playState == EParticlePlayState::Paused)
+    {
+        playState = EParticlePlayState::Playing;   // resume where it was
+        return;
+    }
+    if (playState == EParticlePlayState::Stopped)
+    {
+        cycleTime        = 0.0f;                   // a new cycle
+        spawnAccumulator = 0.0f;
+        playState        = EParticlePlayState::Playing;
+    }
+}
+
+void MParticleEmitter::pause()
+{
+    if (playState == EParticlePlayState::Playing)
+        playState = EParticlePlayState::Paused;
+}
+
+void MParticleEmitter::stop()
+{
+    // From paused too: the frozen particles then resume and die out.
+    playState        = EParticlePlayState::Stopped;
     spawnAccumulator = 0.0f;
 }
 

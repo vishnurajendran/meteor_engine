@@ -7,6 +7,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "core/application/application.h"
+#include "core/utils/logger.h"
 #include "core/engine/subsystem/subsystem_registry.h"
 #include "core/engine/scripting/scripting_call_symbols.h"
 
@@ -74,6 +75,55 @@ void MCollisionBodyEntity::onUpdate(float deltaTime)
     body->setPositionAndRotation(getWorldPosition(), getWorldRotation());
 }
 
+void MCollisionBodyEntity::onFixedUpdate(float fixedDeltaTime)
+{
+    // Scripts' onFixedTick first, so a move they make lands on this step.
+    MSpatialEntity::onFixedUpdate(fixedDeltaTime);
+    if (!initialized) return;
+
+    auto appInst = MApplication::getAppInstance();
+    if (!appInst || !appInst->isSimulating()) return;
+
+    if (bodyType.get() == ECollisionBodyType::StaticBody)
+    {
+        if (!staticPoseLocked)
+        {
+            // Where the scene or a spawning script placed it - then it's fixed.
+            if (auto* body = getBasePhysicsBody())
+                body->setPositionAndRotation(getWorldPosition(), getWorldRotation());
+            staticPoseLocked = true;
+        }
+        return;
+    }
+    pushPoseToBody(fixedDeltaTime);
+}
+
+bool MCollisionBodyEntity::canChangeTransform()
+{
+    if (!staticPoseLocked || bodyType.get() != ECollisionBodyType::StaticBody) return true;
+
+    auto appInst = MApplication::getAppInstance();
+    if (!appInst || !appInst->isSimulating()) return true;   // editing in the editor
+
+    if (!warnedStaticMove)
+    {
+        warnedStaticMove = true;
+        MWARN(SString::format("'{0}': a static body can't be moved while playing - the position / rotation "
+                              "change is ignored. Use a kinematic body to move it.", getName()));
+    }
+    return false;
+}
+
+void MCollisionBodyEntity::pushPoseToBody(float fixedDeltaTime)
+{
+    auto* body = getBasePhysicsBody();
+    if (!body || bodyType.get() != ECollisionBodyType::KinematicBody) return;
+
+    // Every step, even when still: MoveKinematic also zeroes the velocity a
+    // previous move left, so the body stops when the entity stops.
+    body->moveKinematic(getWorldPosition(), getWorldRotation(), fixedDeltaTime);
+}
+
 void MCollisionBodyEntity::onPhysicsStepped(float fixedDeltaTime)
 {
     MSpatialEntity::onPhysicsStepped(fixedDeltaTime);
@@ -81,6 +131,9 @@ void MCollisionBodyEntity::onPhysicsStepped(float fixedDeltaTime)
 
     auto* body = getBasePhysicsBody();
     if (!body) return;
+
+    // Kinematic / static: the entity is the source of the pose, not the body.
+    if (!isMovedByPhysics()) return;
 
     // Reads the new pose and velocities and applies axis locks - once per
     // step now, rather than once per frame.
@@ -103,7 +156,7 @@ void MCollisionBodyEntity::onPhysicsInterpolate(float alpha)
 {
     MSpatialEntity::onPhysicsInterpolate(alpha);
     if (!initialized || !hasBodySnapshot) return;
-    if (!getBasePhysicsBody()) return;
+    if (!getBasePhysicsBody() || !isMovedByPhysics()) return;
 
     setWorldPosition(glm::mix(prevBodyPosition, currBodyPosition, alpha));
     setWorldRotation(glm::slerp(prevBodyRotation, currBodyRotation, alpha));
@@ -161,7 +214,9 @@ void MCollisionBodyEntity::onBodyCreated()
     if (!body || !physicsEngine) return;
 
     // a new body starts from the entity's pose - don't blend from the old one
-    hasBodySnapshot = false;
+    hasBodySnapshot  = false;
+    staticPoseLocked = false;
+    warnedStaticMove = false;
 
     physicsEngine->registerCallbackReceiver(body, this,
         static_cast<unsigned int>(glm::clamp(physicsLayer.get(), 0, 31)));
@@ -188,11 +243,30 @@ void MCollisionBodyEntity::syncFieldsToBody()
     auto* body = getBasePhysicsBody();
     if (!body) return;
 
-    body->enableGravity(affectedByGravity.get());
-    body->setGravity(gravityScale.get());
+    applyGravity();
+    applyMassAndConstraints();   // a new body starts with the shape's density mass
     body->setIsSensor(isSensor.get());
     body->setLinearDamping(linearDamping.get());
     body->setAngularDamping(angularDamping.get());
+}
+
+void MCollisionBodyEntity::applyMassAndConstraints()
+{
+    auto* body = getBasePhysicsBody();
+    if (!body) return;
+    // Constraints first: setMass then applies everything to Jolt once more
+    // with the final mass - each call re-applies the whole set anyway.
+    body->setMovementConstraints(!freezePositionX.get(), !freezePositionY.get(), !freezePositionZ.get());
+    body->setRotationConstraints(!freezeRotationX.get(), !freezeRotationY.get(), !freezeRotationZ.get());
+    body->setMass(mass.get());
+}
+
+void MCollisionBodyEntity::applyGravity()
+{
+    // One factor for both fields. Setting them separately (enableGravity then
+    // setGravity) let the scale switch gravity back on.
+    if (auto* body = getBasePhysicsBody())
+        body->setGravity(affectedByGravity.get() ? gravityScale.get() : 0.0f);
 }
 
 void MCollisionBodyEntity::setupCommonCallbacks()
@@ -207,11 +281,15 @@ void MCollisionBodyEntity::setupCommonCallbacks()
     mass.setOnChangeCallback([this](auto v)
         { auto* b = getBasePhysicsBody(); if (b) b->setMass(v); });
 
-    affectedByGravity.setOnChangeCallback([this](auto v)
-        { auto* b = getBasePhysicsBody(); if (b) b->enableGravity(v); });
+    affectedByGravity.setOnChangeCallback([this](auto) { applyGravity(); });
 
-    gravityScale.setOnChangeCallback([this](auto v)
-        { auto* b = getBasePhysicsBody(); if (b) b->setGravity(v); });
+    freezePositionX.setOnChangeCallback([this](auto) { applyMassAndConstraints(); });
+    freezePositionY.setOnChangeCallback([this](auto) { applyMassAndConstraints(); });
+    freezePositionZ.setOnChangeCallback([this](auto) { applyMassAndConstraints(); });
+    freezeRotationX.setOnChangeCallback([this](auto) { applyMassAndConstraints(); });
+    freezeRotationY.setOnChangeCallback([this](auto) { applyMassAndConstraints(); });
+    freezeRotationZ.setOnChangeCallback([this](auto) { applyMassAndConstraints(); });
+    gravityScale.setOnChangeCallback([this](auto) { applyGravity(); });
 
     isSensor.setOnChangeCallback([this](auto v)
         { auto* b = getBasePhysicsBody(); if (b) b->setIsSensor(v); });

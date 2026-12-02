@@ -176,6 +176,7 @@ void MEditorSceneViewWindow::onGui(float deltaTime)
         return;
 
     bool playing = editorAppInst->isSimulating() && !editorAppInst->isPaused();
+    updateGizmosForPlayMode();
 
     // Toolbar bar above the scene - always visible
     drawToolbar(playing);
@@ -771,6 +772,31 @@ MSpatialEntity* MEditorSceneViewWindow::pickEntity(MCameraEntity*  camera,
     return bestEntity;
 }
 
+void MEditorSceneViewWindow::setGizmosEnabled(bool enabled)
+{
+    gizmosEnabled = enabled;
+    MGizmos::enableGizmos(enabled);
+}
+
+void MEditorSceneViewWindow::updateGizmosForPlayMode()
+{
+    // Paused still counts as play mode.
+    const bool inPlayMode = editorAppInst->isSimulating() || editorAppInst->isPaused();
+    if (inPlayMode == wasInPlayMode)
+        return;
+    wasInPlayMode = inPlayMode;
+
+    if (inPlayMode)
+    {
+        gizmosBeforePlay = gizmosEnabled;
+        setGizmosEnabled(false);
+    }
+    else
+    {
+        setGizmosEnabled(gizmosBeforePlay);
+    }
+}
+
 void MEditorSceneViewWindow::drawTransformHandles()
 {
     // One undo step per gizmo drag: opened when the drag starts, recorded
@@ -902,10 +928,7 @@ void MEditorSceneViewWindow::drawToolbar(bool playMode)
         // -- Always visible: gizmos toggle ------------------------------
         const char* eyeLabel = gizmosEnabled ? "Gizmos On" : "Gizmos Off";
         if (overlayTextButton(eyeLabel, eyeLabel, gizmosEnabled))
-        {
-            gizmosEnabled = !gizmosEnabled;
-            MGizmos::enableGizmos(gizmosEnabled);
-        }
+            setGizmosEnabled(!gizmosEnabled);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(gizmosEnabled ? "Click to hide scene gizmos (icons, wireframes).\nTransform handles stay visible."
                                             : "Click to show scene gizmos (icons, wireframes).");
