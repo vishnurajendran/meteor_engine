@@ -7,13 +7,13 @@
 # The editor starts the launcher when it is opened without a project
 # (see main.cpp), and the launcher starts Meteorite.exe --p <project>.mtproj.
 #
-# Dependencies: .NET 9 SDK (dotnet on PATH; DOTNET_EXECUTABLE is found by
+# Dependencies: .NET 10 SDK (dotnet on PATH; DOTNET_EXECUTABLE is found by
 # LuaBindingGenerator.cmake, which must be included first).
 #
 # Options:
 #   METEOR_BUILD_LAUNCHER           build and copy the launcher (default ON)
 #   METEOR_LAUNCHER_SELF_CONTAINED  bundle the .NET runtime into the exe
-#                                   (~70 MB). OFF needs the .NET 9 Desktop
+#                                   (~70 MB). OFF needs the .NET 10 Desktop
 #                                   Runtime on the machine (the SDK has it).
 # ---------------------------------------------------------------------------
 

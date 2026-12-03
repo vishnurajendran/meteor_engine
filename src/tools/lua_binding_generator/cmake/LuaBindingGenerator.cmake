@@ -6,7 +6,7 @@
 # referencing a type that is not SCRIPT_BIND_CLASS), it exits non-zero
 # and the build stops before the C++ compiler runs.
 #
-# Dependencies: .NET 8 SDK (dotnet CLI must be on PATH)
+# Dependencies: .NET 10 SDK (dotnet CLI must be on PATH)
 # ---------------------------------------------------------------------------
 
 find_program(DOTNET_EXECUTABLE dotnet REQUIRED)
