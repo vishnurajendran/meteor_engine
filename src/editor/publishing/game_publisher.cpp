@@ -5,6 +5,7 @@
 #include "editor/publishing/game_publisher.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <map>
 #include <set>
@@ -40,6 +41,7 @@ namespace
 
     constexpr const char* PLAYER_EXECUTABLE   = "MeteorPlayer";
     constexpr const char* PLAYER_SETTINGS     = "PlayerSettings.xml";
+    constexpr const char* PLAYER_LIBRARY_LIST = ".dlls";   // MeteorPlayer.dlls - see copyRuntime
     constexpr const char* STAGING_FOLDER      = ".publish_staging";
 
     // Engine files the player looks up by name, packed as core assets:
@@ -724,14 +726,50 @@ bool MGamePublisher::copyRuntime(const SJob& job, const fs::path& staging, SStri
         return false;
     }
 
-    // Runtime libraries next to the engine executables.
-    for (const auto& entry : fs::directory_iterator(job.engineRoot, ec))
+    // Runtime libraries the player needs. The build writes their names to
+    // MeteorPlayer.dlls next to the player (cmake/CopyRuntimeDlls.cmake), so
+    // exactly those ship - not every library that happens to be next to the
+    // editor (e.g. debug builds of them) - and a missing one fails the
+    // publish here instead of the game failing to start on a player's machine.
+    // Without the list (a build from before it existed, or a platform the
+    // script doesn't run on) every library next to the engine is copied.
+    std::vector<fs::path> libraries;
+    const fs::path libraryList = job.engineRoot / (SString(PLAYER_EXECUTABLE) + PLAYER_LIBRARY_LIST).str();
+    if (fs::exists(libraryList, ec))
     {
-        if (!entry.is_regular_file(ec) || entry.path().extension() != LIB_SUFFIX)
-            continue;
-        if (!fs::copy_file(entry.path(), staging / entry.path().filename(), fs::copy_options::overwrite_existing, ec))
+        std::ifstream in(libraryList);
+        std::string line;
+        while (std::getline(in, line))
         {
-            outError = SString("Cannot copy ") + SString(entry.path().filename().string()) + ": " + SString(ec.message());
+            while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())))
+                line.pop_back();
+            if (!line.empty())
+                libraries.push_back(job.engineRoot / line);
+        }
+    }
+    else
+    {
+        MWARN(SString("Publish: ") + SString(libraryList.filename().string()) +
+              " not found next to the editor - copying every library there. Rebuild the player to ship only what it needs.");
+        for (const auto& entry : fs::directory_iterator(job.engineRoot, ec))
+        {
+            if (entry.is_regular_file(ec) && entry.path().extension() == LIB_SUFFIX)
+                libraries.push_back(entry.path());
+        }
+    }
+
+    for (const fs::path& library : libraries)
+    {
+        if (!fs::exists(library, ec))
+        {
+            outError = SString("The player needs ") + SString(library.filename().string()) +
+                       ", which is missing next to the editor (" + SString(job.engineRoot.generic_string()) +
+                       "). Rebuild the player target.";
+            return false;
+        }
+        if (!fs::copy_file(library, staging / library.filename(), fs::copy_options::overwrite_existing, ec))
+        {
+            outError = SString("Cannot copy ") + SString(library.filename().string()) + ": " + SString(ec.message());
             return false;
         }
     }

@@ -266,12 +266,13 @@ private:
 
     mutable bool warnedPoseWrite = false;
 
-#if METEOR_EDITOR
+    // Editor-only (clip preview, skeleton gizmo), but declared in every build:
+    // core is compiled once for the editor and the player, so the class must
+    // have the same layout in both. Never put data members under #if METEOR_EDITOR.
     SString previewClip;
     bool    previewPlaying = false;
     float   previewSeek    = -1.0f;
     bool    debug_drawSkeleton = false;
-#endif
 };
 
 #endif // SKELETAL_MESH_ENTITY_H

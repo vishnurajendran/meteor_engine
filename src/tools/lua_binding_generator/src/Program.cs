@@ -13,6 +13,7 @@ public static class Program
         string? sourceDir = null;
         string? outputDir = null;
         string? stubDir   = null;
+        int     shardCount = 1;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -27,6 +28,13 @@ public static class Program
                 case "--stub-dir" when i + 1 < args.Length:
                     stubDir = args[++i];
                     break;
+                case "--shard-count" when i + 1 < args.Length:
+                    if (!int.TryParse(args[++i], out shardCount) || shardCount < 1)
+                    {
+                        Console.Error.WriteLine($"[ERROR] --shard-count must be a whole number of at least 1, got '{args[i]}'");
+                        return 2;
+                    }
+                    break;
             }
         }
 
@@ -36,6 +44,7 @@ public static class Program
             Console.Error.WriteLine("  --source-dir <path>   Root directory to scan for annotated headers");
             Console.Error.WriteLine("  --output-dir <path>   Directory for generated .binding.h files");
             Console.Error.WriteLine("  --stub-dir   <path>   Directory containing stub headers for CppAst");
+            Console.Error.WriteLine("  --shard-count <n>     Number of binding_shard_<i>.generated.cpp files (default 1)");
             return 2;
         }
 
@@ -55,6 +64,7 @@ public static class Program
         Console.WriteLine($"  Source: {sourceDir}");
         Console.WriteLine($"  Output: {outputDir}");
         Console.WriteLine($"  Stubs:  {stubDir}");
+        Console.WriteLine($"  Shards: {shardCount}");
         Console.WriteLine();
 
         // ---- Pass 1: Text scan for annotations ----
@@ -113,13 +123,16 @@ public static class Program
         // ---- Pass 3: Code generation ----
         Console.WriteLine("[Pass 3] Generating binding code...");
         CodeEmitter.EmitAll(boundClasses, boundEnums, outputDir, sourceDir);
+        ShardEmitter.Emit(boundClasses, boundEnums, outputDir, sourceDir, shardCount);
         RegistryEmitter.Emit(boundClasses, boundEnums, outputDir);
         LuaTypeDefEmitter.Emit(boundClasses, boundEnums, outputDir);
+        GeneratedFiles.RemoveStale(outputDir);
         Console.WriteLine();
 
         int totalTypes = boundClasses.Count + boundEnums.Count;
         Console.WriteLine($"[DONE] Generated bindings for {totalTypes} type(s) " +
-                          $"({boundClasses.Count} classes, {boundEnums.Count} enums) in {outputDir}");
+                          $"({boundClasses.Count} classes, {boundEnums.Count} enums) in {outputDir}; " +
+                          $"{GeneratedFiles.WrittenCount} file(s) written, {GeneratedFiles.UnchangedCount} unchanged");
         return 0;
     }
 }

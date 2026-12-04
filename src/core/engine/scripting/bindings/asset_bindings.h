@@ -31,15 +31,7 @@
 #include "core/engine/assetmanagement/assetmanager/asset_manager_subsystem.h"
 #include "core/engine/subsystem/subsystem_registry.h"
 #include "core/utils/sstring_sol_traits.h"
-
-// TAssetHandle has operator-> and operator*, so sol2 treats it as pointer-like
-// and its automatic operators (==, tostring, ...) dereference it to MAsset,
-// which has none - a compile error. Turn them off; the binding below defines
-// == (same GUID) and tostring itself.
-namespace sol {
-    template <>
-    struct is_automagical<TAssetHandle<MAsset>> : std::false_type {};
-}
+#include "asset_handle_sol_traits.h"   // is_automagical<TAssetHandle<MAsset>>
 
 namespace MeteorBindings {
 

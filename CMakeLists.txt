@@ -254,8 +254,13 @@ unset(_METEOR_SAVED_BUILD_SHARED_LIBS)
 include_directories(${glew_SOURCE_DIR}/include)
 
 # ensure glew is first header
+# (Engine targets with precompiled headers get it from the PCH instead - see
+# meteor_use_pch further down.)
 if (MINGW OR WIN32)
+    set(METEOR_FORCE_INCLUDE_GLEW ON)
     add_compile_options(-include GL/glew.h)
+else()
+    set(METEOR_FORCE_INCLUDE_GLEW OFF)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -474,13 +479,159 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 )
 
 # ---------------------------------------------------------------------------
+# Shared core (meteor_core)
+# ---------------------------------------------------------------------------
+# The editor and the player both contain all of src/core. Everything in it
+# that is the same for both is compiled once, into this object library, and
+# linked into both executables (it used to be compiled once for each).
+#
+# A core .cpp that tests METEOR_EDITOR, METEOR_PLAYER, EDITOR_APPLICATION or
+# PLAYER_APPLICATION differs per executable, so it is compiled into each one
+# instead (CORE_PER_TARGET_SOURCES). The split is made by scanning the files
+# here, at configure time; CheckSharedCore stops the build if a shared file
+# starts using those defines later, until CMake is re-run.
+#
+# Headers must not put data members or virtual functions under those
+# defines: shared and per-executable code would disagree on the class
+# layout. Inline helpers under #if METEOR_EDITOR are fine.
+# ---------------------------------------------------------------------------
+set(METEOR_TARGET_DEFINES_REGEX "METEOR_EDITOR|METEOR_PLAYER|EDITOR_APPLICATION|PLAYER_APPLICATION")
+
+set(CORE_SHARED_SOURCES)
+set(CORE_SHARED_CPP)
+set(CORE_PER_TARGET_SOURCES)
+foreach (_src IN LISTS CORE_SOURCES)
+    get_filename_component(_src "${_src}" ABSOLUTE)
+    if (_src MATCHES "\\.cpp$")
+        file(STRINGS "${_src}" _hits REGEX "${METEOR_TARGET_DEFINES_REGEX}" LIMIT_COUNT 1)
+        if (_hits)
+            list(APPEND CORE_PER_TARGET_SOURCES "${_src}")
+            continue()
+        endif()
+        list(APPEND CORE_SHARED_CPP "${_src}")
+    endif()
+    list(APPEND CORE_SHARED_SOURCES "${_src}")
+endforeach()
+
+# ---- Precompiled headers ---------------------------------------------------
+# Third-party and standard headers that most engine files include. Only
+# headers that never change go here: editing a header in the PCH rebuilds
+# every file that uses it.
+option(METEOR_PRECOMPILED_HEADERS "Use precompiled headers for engine code" ON)
+
+set(METEOR_PCH_HEADERS
+        <GL/glew.h>          # must stay first - see meteor_use_pch
+        <algorithm>
+        <chrono>
+        <cstdint>
+        <filesystem>
+        <functional>
+        <map>
+        <memory>
+        <sstream>
+        <string>
+        <unordered_map>
+        <unordered_set>
+        <vector>
+        <glm/glm.hpp>
+        <glm/gtc/matrix_transform.hpp>
+        <glm/gtc/type_ptr.hpp>
+        <spdlog/spdlog.h>
+        <pugixml.hpp>
+)
+
+# meteor_use_pch(<target> [extra headers...])
+# GL/glew.h is force-included first into every file (add_compile_options
+# above). GCC only uses a precompiled header if it is the first thing a file
+# includes, so for targets with a PCH the force-include is removed and glew
+# comes in as the PCH's first header instead - same order, same result.
+function(meteor_use_pch target)
+    if (NOT METEOR_PRECOMPILED_HEADERS)
+        return()
+    endif()
+    get_target_property(_options ${target} COMPILE_OPTIONS)
+    if (_options)
+        list(REMOVE_ITEM _options "-include" "GL/glew.h")
+        set_property(TARGET ${target} PROPERTY COMPILE_OPTIONS "${_options}")
+    endif()
+    target_precompile_headers(${target} PRIVATE ${METEOR_PCH_HEADERS} ${ARGN})
+endfunction()
+
+if (BUILD_EDITOR OR BUILD_PLAYER)
+    add_library(meteor_core OBJECT ${CORE_SHARED_SOURCES})
+
+    # Make sol2 type-check every value a script passes to C++, in every
+    # build type. Without it, release builds skip the checks, so a wrong
+    # argument (e.g. a Lua function where an entity is expected) is
+    # reinterpreted as a C++ object and crashes the engine instead of
+    # raising a Lua error that names the bad argument.
+    target_compile_definitions(meteor_core PUBLIC SOL_ALL_SAFETIES_ON=1)
+
+    target_include_directories(meteor_core PUBLIC "${rmlui_SOURCE_DIR}/Backends")
+
+    # PUBLIC: both executables link everything core uses.
+    target_link_libraries(meteor_core PUBLIC
+            SFML::Graphics
+            SFML::Window
+            SFML::System
+
+            ImGui-SFML::ImGui-SFML
+            spdlog::spdlog
+            glm::glm
+            stb
+
+            glew
+            assimp::assimp
+            pugixml
+            serialized_class
+            miniaudio
+            Jolt
+            lua_static
+            sol2
+            ${METEOR_RMLUI_CORE}
+    )
+
+    meteor_use_pch(meteor_core)
+
+    # ---- CheckSharedCore (see cmake/CheckSharedCore.cmake) -----------------
+    set(_check_config "${CMAKE_BINARY_DIR}/meteor_core_check_config.cmake")
+    set(_check_stamp  "${CMAKE_BINARY_DIR}/meteor_core_check.stamp")
+    file(CONFIGURE OUTPUT "${_check_config}" CONTENT [=[
+set(METEOR_TARGET_DEFINES_REGEX "@METEOR_TARGET_DEFINES_REGEX@")
+set(METEOR_SHARED_CORE_FILES "@CORE_SHARED_CPP@")
+set(METEOR_SHARED_CORE_STAMP "@_check_stamp@")
+]=] @ONLY)
+
+    add_custom_command(
+            OUTPUT "${_check_stamp}"
+            COMMAND ${CMAKE_COMMAND} "-DCONFIG=${_check_config}"
+                    -P "${CMAKE_SOURCE_DIR}/cmake/CheckSharedCore.cmake"
+            DEPENDS ${CORE_SHARED_CPP} "${_check_config}" "${CMAKE_SOURCE_DIR}/cmake/CheckSharedCore.cmake"
+            COMMENT "Checking shared core sources..."
+            VERBATIM
+    )
+    add_custom_target(CheckSharedCore DEPENDS "${_check_stamp}")
+    add_dependencies(meteor_core CheckSharedCore)
+endif()
+
+# The release LTO link: Jolt is built with link-time optimization in Release
+# (its INTERPROCEDURAL_OPTIMIZATION option), so linking an executable runs
+# GCC's LTO backend. Without -flto=auto at link time it runs on one core
+# ("using serial compilation of N LTRANS jobs").
+set(METEOR_EXE_LINK_OPTIONS
+        "-Wl,--allow-multiple-definition"
+        "-mwindows"
+        "$<$<CONFIG:Release>:-flto=auto>"
+)
+
+# ---------------------------------------------------------------------------
 # Editor
 # ---------------------------------------------------------------------------
 if (BUILD_EDITOR)
 
     add_executable( ${EDITOR_NAME}
 
-            ${CORE_SOURCES}
+            ${CORE_PER_TARGET_SOURCES}
             ${EDITOR_SOURCES}
 
             resource.rc
@@ -492,47 +643,27 @@ if (BUILD_EDITOR)
     # editor with METEOR_PLAYER=1), and #if METEOR_EDITOR code shipped in games.
     target_compile_definitions(${EDITOR_NAME} PRIVATE METEOR_EDITOR=1 EDITOR_APPLICATION)
 
-    # Make sol2 type-check every value a script passes to C++, in every
-    # build type. Without it, release builds skip the checks, so a wrong
-    # argument (e.g. a Lua function where an entity is expected) is
-    # reinterpreted as a C++ object and crashes the engine instead of
-    # raising a Lua error that names the bad argument.
-    target_compile_definitions(${EDITOR_NAME} PRIVATE SOL_ALL_SAFETIES_ON=1)
-
     target_link_libraries(${EDITOR_NAME} PRIVATE
-            SFML::Graphics
-            SFML::Window
-            SFML::System
+            meteor_core
 
-            ImGui-SFML::ImGui-SFML
-            spdlog::spdlog
-            glm::glm
-            stb
             imguizmo
-
-            glew
-            assimp::assimp
-            pugixml
-            serialized_class
             ImGuiFileDialog
-            miniaudio
-            Jolt
-            lua_static
-            sol2
-            ${METEOR_RMLUI_CORE}
             ${METEOR_RMLUI_DEBUGGER}   # the editor's UI debugger toggle; never in games
+            diff_match_patch           # undo history (editor only)
     )
-    target_include_directories(${EDITOR_NAME} PRIVATE "${rmlui_SOURCE_DIR}/Backends")
-    target_link_libraries(${EDITOR_NAME} PRIVATE diff_match_patch)   # undo history (editor only)
-    target_link_options(${EDITOR_NAME} PRIVATE "-Wl,--allow-multiple-definition" "-mwindows")
+    target_link_options(${EDITOR_NAME} PRIVATE ${METEOR_EXE_LINK_OPTIONS})
+
+    meteor_use_pch(${EDITOR_NAME} <imgui.h>)
 endif()
 
 # ---------------------------------------------------------------------------
 # Player
 # ---------------------------------------------------------------------------
+# No precompiled header: the player only compiles a handful of files itself,
+# so building one would cost about as much as it saves.
 if (BUILD_PLAYER)
     add_executable( ${PLAYER_NAME}
-            ${CORE_SOURCES}
+            ${CORE_PER_TARGET_SOURCES}
             ${PLAYER_SOURCES}
 
             resource.rc
@@ -540,36 +671,52 @@ if (BUILD_PLAYER)
 
     target_compile_definitions(${PLAYER_NAME} PRIVATE METEOR_PLAYER=1 PLAYER_APPLICATION)   # see the editor's note
 
-    # Make sol2 type-check every value a script passes to C++, in every
-    # build type. Without it, release builds skip the checks, so a wrong
-    # argument (e.g. a Lua function where an entity is expected) is
-    # reinterpreted as a C++ object and crashes the engine instead of
-    # raising a Lua error that names the bad argument.
-    target_compile_definitions(${PLAYER_NAME} PRIVATE SOL_ALL_SAFETIES_ON=1)
+    target_link_libraries(${PLAYER_NAME} PRIVATE meteor_core)
 
-    target_link_libraries(${PLAYER_NAME} PRIVATE
-            SFML::Graphics
-            SFML::Window
-            SFML::System
+    target_link_options(${PLAYER_NAME} PRIVATE ${METEOR_EXE_LINK_OPTIONS})
+endif()
 
-            ImGui-SFML::ImGui-SFML
-            spdlog::spdlog
-            glm::glm
-            stb
+# ---------------------------------------------------------------------------
+# Runtime DLLs next to the executables
+# ---------------------------------------------------------------------------
+# bin/ has to run on a machine without MSYS2. After each link,
+# cmake/CopyRuntimeDlls.cmake reads the executable's imports and copies in
+# every DLL it needs that isn't part of Windows: the ones built here (glew,
+# assimp) and the MinGW C++ runtime from the compiler's folder
+# (libstdc++-6.dll, libgcc_s_seh-1.dll, libwinpthread-1.dll today). Nothing is
+# listed by hand - a new dependency is found automatically.
+#
+# (Linking the C++ runtime statically would remove those three, but assimp
+# is a DLL with its own copy of it - two C++ runtimes across one DLL boundary.)
+get_filename_component(METEOR_COMPILER_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
 
-            glew
-            assimp::assimp
-            pugixml
-            serialized_class
-            miniaudio
-            Jolt
-            lua_static
-            sol2
-            ${METEOR_RMLUI_CORE}
+function(meteor_copy_runtime_dlls target)
+    # The DLLs built here go through a file, one per line, rather than on the
+    # command line: post-build steps run through cmd.exe, which would take a
+    # separator like '|' as a pipe.
+    set(_list_file "${CMAKE_BINARY_DIR}/runtime_dlls/${target}.txt")
+    file(GENERATE OUTPUT "${_list_file}"
+            CONTENT "$<JOIN:$<TARGET_RUNTIME_DLLS:${target}>,\n>\n")
+
+    add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND}
+                    "-DEXE=$<TARGET_FILE:${target}>"
+                    "-DPROJECT_DLLS_FILE=${_list_file}"
+                    "-DSEARCH_DIR=${METEOR_COMPILER_BIN_DIR}"
+                    "-DOBJDUMP=${CMAKE_OBJDUMP}"
+                    -P "${CMAKE_SOURCE_DIR}/cmake/CopyRuntimeDlls.cmake"
+            COMMENT "Copying runtime DLLs next to ${target}"
+            VERBATIM
     )
-    target_include_directories(${PLAYER_NAME} PRIVATE "${rmlui_SOURCE_DIR}/Backends")
+endfunction()
 
-    target_link_options(${PLAYER_NAME} PRIVATE "-Wl,--allow-multiple-definition" "-mwindows")
+if (WIN32)
+    if (BUILD_EDITOR)
+        meteor_copy_runtime_dlls(${EDITOR_NAME})
+    endif()
+    if (BUILD_PLAYER)
+        meteor_copy_runtime_dlls(${PLAYER_NAME})
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------

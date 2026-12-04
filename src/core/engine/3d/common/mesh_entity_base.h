@@ -98,9 +98,10 @@ protected:
 private:
     MMaterial* errorMaterialInstance = nullptr;
 
-#if METEOR_EDITOR
+    // Editor-only (see setDrawGizmo), but declared in every build: core is
+    // compiled once for the editor and the player, so the class must have the
+    // same layout in both. Never put data members under #if METEOR_EDITOR.
     bool debug_drawBounds = false;
-#endif
 };
 
 #endif // MESH_ENTITY_BASE_H

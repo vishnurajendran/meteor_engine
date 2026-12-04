@@ -1,5 +1,6 @@
 // CodeEmitter.cs
 // Pass 3: Generate .binding.h files for classes and enums using Sol2.
+// They are compiled through the shard .cpp files (ShardEmitter.cs).
 
 using System;
 using System.Collections.Generic;
@@ -188,9 +189,10 @@ public static class CodeEmitter
             var content = EmitEnumBinding(boundEnum, relativePath);
             var fileName = $"{boundEnum.Name}.binding.h";
             var filePath = Path.Combine(outputDir, fileName);
-            File.WriteAllText(filePath, content);
+            var written = GeneratedFiles.WriteIfChanged(filePath, content);
             generatedFiles.Add(filePath);
-            Console.WriteLine($"  Generated: {fileName} (enum, {boundEnum.Values.Count} values)");
+            Console.WriteLine($"  Generated: {fileName} (enum, {boundEnum.Values.Count} values)" +
+                              (written ? "" : " (unchanged)"));
         }
 
         foreach (var cls in boundClasses)
@@ -202,14 +204,14 @@ public static class CodeEmitter
             var content = EmitClassBinding(cls, relativePath);
             var fileName = $"{cls.Name}.binding.h";
             var filePath = Path.Combine(outputDir, fileName);
-            File.WriteAllText(filePath, content);
+            var written = GeneratedFiles.WriteIfChanged(filePath, content);
             generatedFiles.Add(filePath);
 
             var boundParents = GetBoundAncestors(cls);
             var parentInfo = boundParents.Count > 0
                 ? $" -> [{string.Join(", ", boundParents)}]"
                 : "";
-            Console.WriteLine($"  Generated: {fileName}{parentInfo}");
+            Console.WriteLine($"  Generated: {fileName}{parentInfo}" + (written ? "" : " (unchanged)"));
         }
 
         return generatedFiles;
