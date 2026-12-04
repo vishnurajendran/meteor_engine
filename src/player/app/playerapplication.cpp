@@ -211,6 +211,7 @@ void MPlayerApplication::cleanup() {
     // The UI's viewport outlives the window (the subsystem goes later):
     // detach it from the window before the window goes.
     windowEventSubscription.invalidate();
+    windowResizedSubscription.invalidate();
     if (uiViewport)
         uiViewport->setHost(nullptr);
     uiViewport = nullptr;
@@ -288,6 +289,7 @@ void MPlayerApplication::initialise() {
     pipelineManager->getPipeline()->addStage<MUIRenderStage>();   // game UI, last
     createUIViewport();
     subscribeMouseInput();
+    subscribeWindowResize();
 
     loadStartupScene(package.get());
 
@@ -308,6 +310,24 @@ void MPlayerApplication::createUIViewport()
     {
         if (uiViewport)
             uiViewport->processWindowEvent(event);
+    });
+}
+
+void MPlayerApplication::subscribeWindowResize()
+{
+    if (!window)
+        return;
+
+    // The pipeline sizes its buffers (G-buffer, scene, post-process targets)
+    // only when its render target is set, so re-set it at the new size.
+    // Cameras and the UI read the target's size each frame on their own.
+    windowResizedSubscription = window->onResized.add([this](const SVector2& size)
+    {
+        // Minimising reports 0x0 - keep the old buffers until it comes back.
+        if (size.x < 1.0f || size.y < 1.0f)
+            return;
+        if (pipelineManager && window)
+            pipelineManager->setRenderTarget(window->getRenderBuffer());
     });
 }
 

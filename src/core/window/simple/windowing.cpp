@@ -204,6 +204,10 @@ void MWindow::handleWindowEvents(const std::optional<sf::Event>& event)
         if (event->is<sf::Event::Resized>())
         {
             const auto size = coreWindow.getSize();
+            // SFML keeps the view it was created with; match it to the new
+            // size so anything drawn through SFML isn't stretched.
+            coreWindow.setView(sf::View(sf::FloatRect({0.f, 0.f},
+                                                      {static_cast<float>(size.x), static_cast<float>(size.y)})));
             // (Was a plain std::function called unchecked - resizing a window
             // nobody had set a callback on, e.g. the player's, crashed.)
             onResized.broadcast(SVector2(size.x, size.y));
