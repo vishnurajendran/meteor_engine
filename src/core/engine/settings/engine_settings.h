@@ -8,6 +8,19 @@
 #include "core/object/object.h"
 #include "data/serialized_class_base.h"
 #include "core/utils/field_engine_types.h"
+
+// How game UI (RmlUi) scales with the screen. UI is designed at the reference
+// resolution; values written in `dp` are multiplied by the ratio below, `px`
+// values are not.
+enum class EUIScaleMode : int
+{
+    ConstantPixelSize = 0,   // ratio 1: dp == px at every screen size
+    MatchWidth        = 1,   // screen width  / reference width
+    MatchHeight       = 2,   // screen height / reference height
+    Shrink            = 3,   // the smaller of the two: the whole reference layout always fits
+    Expand            = 4,   // the larger of the two: the layout fills the screen, may overflow
+};
+
 class MEngineSettings : public SerializedClassBase, public MObject {
     DEFINE_OBJECT_SUBCLASS(MEngineSettings);
 
@@ -27,6 +40,11 @@ class MEngineSettings : public SerializedClassBase, public MObject {
     DECLARE_FIELD(maxPhysicsBodyPairs, int, 1024);
     DECLARE_FIELD(maxPhysicsContactConstraints, int, 1024);
     // Gravity is a project setting: MPhysicsSettings::gravity.
+
+    // UI scaling (Project Settings > UI). Applied live, see MViewport::computeDpRatio.
+    DECLARE_FIELD(uiScaleMode, EUIScaleMode, EUIScaleMode::ConstantPixelSize);
+    DECLARE_FIELD(uiReferenceWidth, int, 1920);
+    DECLARE_FIELD(uiReferenceHeight, int, 1080);
 };
 
 

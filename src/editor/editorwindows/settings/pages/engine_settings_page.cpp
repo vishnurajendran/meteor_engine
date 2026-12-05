@@ -25,9 +25,11 @@ public:
     [[nodiscard]] bool requiresRestart() const override { return true; }
 
 protected:
-    // Only fields MEngineSettings itself declares.
+    // Only fields MEngineSettings itself declares, minus the UI ones (UI page).
     [[nodiscard]] bool showField(const FieldBase& field) const override
     {
+        if (field.name.rfind("ui", 0) == 0)
+            return false;
         static const std::unordered_set<std::string> engineFields = [] {
             std::unordered_set<std::string> names;
             MEngineSettings defaults;
