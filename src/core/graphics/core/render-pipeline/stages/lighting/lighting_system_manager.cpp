@@ -8,6 +8,8 @@
 #include "dynamic_light_datatype.h"
 #include "light_shader_constants.h"
 #include "core/utils/frustum.h"
+#include "core/engine/lighting/ambient/ambient_light_gpu_struct.h"
+#include "core/engine/lighting/directional/directional_light_gpu_struct.h"
 #include <algorithm>
 
 void MLightSystemManager::registerLight(MLightEntity* light)
@@ -59,14 +61,14 @@ void MLightSystemManager::unregisterLight(MLightEntity* light)
 void MLightSystemManager::prepareLights()
 {
     if (ambientLightInstance != nullptr)
-    {
         ambientLightInstance->prepareLightRender();
-    }
+    else
+        bindDisabledAmbient();
 
     if (directionalLightInstance != nullptr)
-    {
         directionalLightInstance->prepareLightRender();
-    }
+    else
+        bindDisabledDirectional();
 
     for (const auto& light : dynamicLights)
     {
@@ -179,4 +181,41 @@ void MLightSystemManager::uploadDynamicLights()
 void MLightSystemManager::requestLightSceneRebuild()
 {
     lightScene.markDirty();
+}
+
+// -- Fallbacks when the scene has no ambient / directional light --------------
+
+namespace
+{
+    // Creates `ubo` once holding `data`, then binds it at `index`.
+    template <typename T>
+    void bindStaticUBO(unsigned int& ubo, int index, const T& data)
+    {
+        if (ubo == 0)
+        {
+            glGenBuffers(1, &ubo);
+            glBindBuffer(GL_UNIFORM_BUFFER, ubo);
+            glBufferData(GL_UNIFORM_BUFFER, sizeof(T), &data, GL_STATIC_DRAW);
+            glBindBuffer(GL_UNIFORM_BUFFER, 0);
+        }
+        glBindBufferRange(GL_UNIFORM_BUFFER, index, ubo, 0, sizeof(T));
+    }
+}
+
+void MLightSystemManager::bindDisabledAmbient()
+{
+    SAmbientLightData data;
+    data.color     = SVector3(0.0f);
+    data.intensity = 0.0f;
+    data.enabled   = 0;
+    bindStaticUBO(disabledAmbientUBO, LIGHT_INDEX_AMBIENT, data);
+}
+
+void MLightSystemManager::bindDisabledDirectional()
+{
+    SDirectionalLightData data;
+    data.lightColor     = SVector3(0.0f);
+    data.lightIntensity = 0.0f;
+    data.enabled        = 0;
+    bindStaticUBO(disabledDirectionalUBO, LIGHT_INDEX_DIRECTIONAL, data);
 }

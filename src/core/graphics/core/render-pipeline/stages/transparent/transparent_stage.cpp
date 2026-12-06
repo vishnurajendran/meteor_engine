@@ -4,6 +4,8 @@
 
 #include <GL/glew.h>
 #include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -84,13 +86,41 @@ void MTransparentStage::render(IRenderPipeline* const pipeline)
             return glm::vec3(item->transform[3]);
         return (glm::vec3(item->bounds.min) + glm::vec3(item->bounds.max)) * 0.5f;
     };
-    std::sort(sorted.begin(), sorted.end(),
-              [&](const SRenderItem* a, const SRenderItem* b)
-              {
-                  const glm::vec3 da = sortPoint(a) - camPos;
-                  const glm::vec3 db = sortPoint(b) - camPos;
-                  return glm::dot(da, da) > glm::dot(db, db);   // farthest first
-              });
+    // Farthest first. Distances equal but for float noise - concentric
+    // shells (a planet's clouds and atmosphere), whose bounds centres also
+    // jitter as they rotate - must not swap order from frame to frame, or
+    // the layers flicker. So the distance is compared coarsely (low mantissa
+    // bits dropped, ~0.01%), then the smaller object draws first (an inner
+    // shell before the one around it), then the original order.
+    auto coarse = [](float v)
+    {
+        uint32_t bits;
+        std::memcpy(&bits, &v, sizeof(bits));
+        bits &= ~0x3FFu;
+        std::memcpy(&v, &bits, sizeof(bits));
+        return v;
+    };
+    auto sizeOf = [](const SRenderItem* item)
+    {
+        const glm::vec3 extent = glm::vec3(item->bounds.max) - glm::vec3(item->bounds.min);
+        return glm::dot(extent, extent);
+    };
+    struct SSortKey { const SRenderItem* item; float distance; float size; };
+    std::vector<SSortKey> sortKeys;
+    sortKeys.reserve(sorted.size());
+    for (const SRenderItem* item : sorted)
+    {
+        const glm::vec3 d = sortPoint(item) - camPos;
+        sortKeys.push_back({ item, coarse(glm::dot(d, d)), sizeOf(item) });
+    }
+    std::stable_sort(sortKeys.begin(), sortKeys.end(),
+                     [](const SSortKey& a, const SSortKey& b)
+                     {
+                         if (a.distance != b.distance) return a.distance > b.distance;
+                         return a.size < b.size;
+                     });
+    for (size_t i = 0; i < sortKeys.size(); ++i)
+        sorted[i] = sortKeys[i].item;
 
     // ---- State --------------------------------------------------------------
     const SVector2 res = pipeline->getRenderResolution();

@@ -10,6 +10,9 @@
 
 #include "editorassetmanager.h"
 
+#include "core/engine/data/data_assets/table_data_asset.h"
+#include "editor/editorwindows/tableeditor/table_editor_window.h"
+
 #include <queue>
 
 #include "builtin_asset_templates.h"
@@ -543,6 +546,14 @@ void MEditorAssetManager::openAsset(MAsset* asset)
     if (asset == nullptr)
         return;
     MLOG(SString::format("EditorAssetManager:: Open Asset {0}", asset->getName()));
+
+    // Data tables open in the editor's Table Editor.
+    if (auto* table = dynamic_cast<MTableDataAsset*>(asset))
+    {
+        MTableEditorWindow::openTable(table);
+        return;
+    }
+
     if (!asset->openAsset())
     {
         const SString fullPath = asset->getFullPath();

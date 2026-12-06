@@ -51,7 +51,7 @@ void MPrepassStage::init(IRenderPipeline* const pipeline)
 
     if (normalBuffer)  normalBuffer->setFormat(GL_RGBA16F);
     if (surfaceBuffer) surfaceBuffer->setFormat(GL_RGBA8);
-
+ 
     if (!depthBuffer || !normalBuffer || !surfaceBuffer)
         MERROR("MPrepassStage::init - failed to create prepass buffers");
 }

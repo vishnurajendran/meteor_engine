@@ -311,11 +311,21 @@ float sampleShadowCascade(int c, vec3 worldPos, vec3 N, vec3 L)
 {
     float texel = cascadeTexelWorld[c];
 
-    // Normal offset: push the lookup point off the surface by about a texel
-    // (more at grazing angles). Removes acne without the peter-panning a
-    // large depth bias causes, and scales with each cascade's texel size.
-    float NdotL = clamp(dot(N, L), 0.0, 1.0);
-    vec3  p     = worldPos + N * texel * (1.0 + 2.0 * (1.0 - NdotL));
+    // How far the filter below reaches, in texels: the soft-shadow Poisson
+    // disk spans spreadPx, hardware PCF one texel.
+    float spreadPx  = clamp(SOFT_SHADOW_WORLD_RADIUS / texel, 1.0, 6.0);
+    float footprint = (smoothShadows == 1) ? spreadPx : 1.0;
+
+    // Normal offset: push the lookup point off the surface so that every tap
+    // of the filter stays above the surface it was cast from. Without this a
+    // curved surface shadows itself in texel-sized steps - worst at grazing
+    // light (the day/night line of a sphere), where one texel stretches into
+    // a long strip. Scales with each cascade's texel size and with the slope
+    // (sin of the light's angle to the surface), so surfaces facing the light
+    // keep tight contact shadows.
+    float NdotL    = clamp(dot(N, L), 0.0, 1.0);
+    float sinTheta = sqrt(max(1.0 - NdotL * NdotL, 0.0));
+    vec3  p        = worldPos + N * texel * footprint * (1.0 + 2.0 * sinTheta);
 
     vec4 ls = cascadeMatrices[c] * vec4(p, 1.0);
     vec3 pc = ls.xyz / ls.w * 0.5 + 0.5;
@@ -328,7 +338,6 @@ float sampleShadowCascade(int c, vec3 worldPos, vec3 N, vec3 L)
     if (smoothShadows == 1)
     {
         vec2  texelUV  = 1.0 / vec2(textureSize(shadowCascades, 0).xy);
-        float spreadPx = clamp(SOFT_SHADOW_WORLD_RADIUS / texel, 1.0, 6.0);
         vec2  spread   = texelUV * spreadPx;
 
         float lit = 0.0;

@@ -3,3 +3,7 @@
 //
 
 #include "data_asset.h"
+
+MDataAsset::MDataAsset(const SString& path) : MAsset(path)
+{
+}

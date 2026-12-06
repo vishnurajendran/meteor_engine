@@ -2,6 +2,8 @@
 #ifndef METEOR_VERT_UTILS
 #define METEOR_VERT_UTILS
 
+#include </meteor_frame_utils.glsl>
+
 layout(location = 0) in vec3 aPos;  // Vertex position attribute
 layout(location = 1) in vec3 aNormal; // Vertex normal attribute
 layout(location = 2) in vec2 aTexCoords; // TexCoords attribute

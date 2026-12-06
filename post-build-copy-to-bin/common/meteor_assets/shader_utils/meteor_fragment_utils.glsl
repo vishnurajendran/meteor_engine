@@ -1,6 +1,8 @@
 #ifndef METEOR_FRAG_UTILS
 #define METEOR_FRAG_UTILS
 
+#include </meteor_frame_utils.glsl>
+
 // ---- Outputs ------------------------------------------------------------------
 // Output 0: the colour meteorFragmentPass returns.
 // Output 1: a second target whose meaning depends on the pass:

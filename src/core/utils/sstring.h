@@ -11,13 +11,12 @@
 #include <vector>
 
 #define STR(...) SString(__VA_ARGS__)
-
 struct SString
 {
 private:
     std::string coreStr;
 
-    // ── Internal formatting helpers ───────────────────────────────────────────
+    // -- Internal formatting helpers -------------------------------------------
 
     // Converts a single argument to std::string, respecting an optional
     // format specifier string (the part after ':' in {N:spec}).
@@ -133,7 +132,7 @@ public:
     // Returned by the find functions when nothing is found.
     static constexpr size_t npos = std::string::npos;
 
-    // ── Constructors / assignment ─────────────────────────────────────────────
+    // -- Constructors / assignment ---------------------------------------------
 
     SString()                            : coreStr() {}
     SString(const char* s)               : coreStr(s ? s : "") {}
@@ -148,13 +147,13 @@ public:
     SString& operator=(const char* s)       { coreStr = s ? s : ""; return *this; }
     SString& operator=(const std::string& s){ coreStr = s; return *this; }
 
-    // ── Conversion ────────────────────────────────────────────────────────────
+    // -- Conversion ------------------------------------------------------------
 
     operator std::string() const { return coreStr; }
     const char* c_str()    const { return coreStr.c_str(); }
     std::string str()      const { return coreStr; }
 
-    // ── Static factory ────────────────────────────────────────────────────────
+    // -- Static factory --------------------------------------------------------
 
     static SString fromInt(int v)             { return std::to_string(v); }
     static SString fromUInt(unsigned int v)   { return std::to_string(v); }
@@ -174,7 +173,7 @@ public:
     static SString fromBool(bool v)  { return v ? "true" : "false"; }
     static SString fromChar(char c)  { return SString(c); }
 
-    // ── Parsing ───────────────────────────────────────────────────────────────
+    // -- Parsing ---------------------------------------------------------------
 
     [[nodiscard]] int    toInt()    const { return std::stoi(coreStr); }
     [[nodiscard]] long   toLong()   const { return std::stol(coreStr); }
@@ -187,7 +186,7 @@ public:
     bool tryParseFloat(float& out)   const noexcept { try { out = std::stof(coreStr); return true; } catch(...){ return false; } }
     bool tryParseDouble(double& out) const noexcept { try { out = std::stod(coreStr); return true; } catch(...){ return false; } }
 
-    // ── C#-style formatting ───────────────────────────────────────────────────
+    // -- C#-style formatting ---------------------------------------------------
     //
     // Usage:
     //   SString::format("Hello {0}, you scored {1:f2} points!", "Alice", 98.765f)
@@ -277,7 +276,7 @@ public:
         return format(*this, std::forward<Args>(args)...);
     }
 
-    // ── Arithmetic operators ──────────────────────────────────────────────────
+    // -- Arithmetic operators --------------------------------------------------
 
     SString  operator+ (const SString& o)     const { return coreStr + o.coreStr; }
     SString  operator+ (const char* s)         const { return coreStr + s; }
@@ -294,7 +293,7 @@ public:
     friend SString operator+(const std::string& lhs, const SString& rhs) { return lhs + rhs.coreStr; }
     friend SString operator+(char lhs,               const SString& rhs) { return std::string(1, lhs) + rhs.coreStr; }
 
-    // ── Comparison operators ──────────────────────────────────────────────────
+    // -- Comparison operators --------------------------------------------------
 
     bool operator==(const SString& o)    const { return coreStr == o.coreStr; }
     bool operator!=(const SString& o)    const { return coreStr != o.coreStr; }
@@ -303,7 +302,7 @@ public:
     bool operator<=(const SString& o)    const { return coreStr <= o.coreStr; }  // NEW
     bool operator>=(const SString& o)    const { return coreStr >= o.coreStr; }  // NEW
 
-    // ── Element access ────────────────────────────────────────────────────────
+    // -- Element access --------------------------------------------------------
 
     char& operator[](size_t i)       { return coreStr[i]; }
     const char& operator[](size_t i) const { return coreStr[i]; }
@@ -313,7 +312,7 @@ public:
     char front() const { return coreStr.front(); }  // NEW
     char back()  const { return coreStr.back();  }  // NEW
 
-    // ── Iterators ─────────────────────────────────────────────────────────────
+    // -- Iterators -------------------------------------------------------------
 
     auto begin()        { return coreStr.begin(); }
     auto end()          { return coreStr.end();   }
@@ -324,7 +323,7 @@ public:
     auto rbegin()       { return coreStr.rbegin(); }
     auto rend()         { return coreStr.rend();   }
 
-    // ── Capacity ──────────────────────────────────────────────────────────────
+    // -- Capacity --------------------------------------------------------------
 
     size_t length() const { return coreStr.length(); }
     size_t size()   const { return coreStr.size(); }   // NEW: alias
@@ -333,7 +332,7 @@ public:
     void   reserve(size_t n)  { coreStr.reserve(n); }  // NEW
     void   resize(size_t n, char c = '\0') { coreStr.resize(n, c); } // NEW
 
-    // ── Search ────────────────────────────────────────────────────────────────
+    // -- Search ----------------------------------------------------------------
 
     // Returns std::string::npos when not found (same as std::string).
     size_t find(const SString& s, size_t pos = 0)      const { return coreStr.find(s.coreStr, pos); }
@@ -359,7 +358,7 @@ public:
                                suffix.coreStr.size(), suffix.coreStr) == 0;
     }
 
-    // ── Extraction / manipulation ─────────────────────────────────────────────
+    // -- Extraction / manipulation ---------------------------------------------
 
     [[nodiscard]] SString substring(size_t pos, size_t len = std::string::npos) const
     {
@@ -391,7 +390,7 @@ public:
         return result;
     }
 
-    // ── In-place mutation ─────────────────────────────────────────────────────
+    // -- In-place mutation -----------------------------------------------------
 
     void toUpperCase()
     {
@@ -438,7 +437,7 @@ public:
 
     void append(const SString& s) { coreStr.append(s.coreStr); }
 
-    // ── Non-mutating versions (return new SString) ────────────────────────────
+    // -- Non-mutating versions (return new SString) ----------------------------
 
     [[nodiscard]] SString toUpper()   const { SString s(*this); s.toUpperCase(); return s; }  // NEW
     [[nodiscard]] SString toLower()   const { SString s(*this); s.toLowerCase(); return s; }  // NEW
@@ -453,7 +452,7 @@ public:
         return s;
     }
 
-    // ── Padding ───────────────────────────────────────────────────────────────
+    // -- Padding ---------------------------------------------------------------
 
     [[nodiscard]] SString padLeft(size_t totalWidth, char padChar = ' ') const  // NEW
     {
@@ -467,7 +466,7 @@ public:
         return SString(coreStr + std::string(totalWidth - coreStr.size(), padChar));
     }
 
-    // ── Repeat ───────────────────────────────────────────────────────────────
+    // -- Repeat ---------------------------------------------------------------
 
     [[nodiscard]] SString repeat(size_t times) const  // NEW
     {
@@ -477,7 +476,7 @@ public:
         return result;
     }
 
-    // ── Stream operators ──────────────────────────────────────────────────────
+    // -- Stream operators ------------------------------------------------------
 
     friend std::ostream& operator<<(std::ostream& os, const SString& s)
     {
@@ -488,7 +487,7 @@ public:
         return is >> s.coreStr;
     }
 
-    // ── Hash (for use as unordered_map key directly) ──────────────────────────
+    // -- Hash (for use as unordered_map key directly) --------------------------
 
     struct Hash
     {
@@ -499,7 +498,7 @@ public:
     };
 };
 
-// ── std::hash specialisation ──────────────────────────────────────────────────
+// -- std::hash specialisation --------------------------------------------------
 // Allows SString to be used directly as unordered_map / unordered_set key
 // without specifying a custom hasher.
 
