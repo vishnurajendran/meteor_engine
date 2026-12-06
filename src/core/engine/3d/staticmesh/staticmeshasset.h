@@ -57,16 +57,21 @@ public:
 
     // Size of the mesh as it would load with the current scale factor -
     // updates live while the factor is edited, before it is reimported.
-    SVector3 getScaledBoundsSize() const { return (sourceBoundsMax - sourceBoundsMin) * importSettings.scaleFactor; }
+    SVector3 getScaledBoundsSize() const { ensureLoaded(); return (sourceBoundsMax - sourceBoundsMin) * importSettings.scaleFactor; }
 
     void loadImportSettings(const pugi::xml_node& node);
     bool saveImportSettings();
 
-    /// Returns all static meshes within the asset.
+    /// Returns all static meshes within the asset. Loads the file on first
+    /// call (lazy asset).
     SCRIPT_BIND_FUNC()
     std::vector<MStaticMesh*> getMeshes() const;
 
-    bool requestReload() override { loadMesh(); return valid; }
+    bool requestReload() override;
+
+protected:
+    bool onLoad() override { loadMesh(); return valid; }
+    void onUnload() override;
 
 private:
     MStaticMesh* processMesh(aiMesh *mesh, const SVector3& origin, float scale);

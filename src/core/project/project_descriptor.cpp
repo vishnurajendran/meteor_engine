@@ -44,6 +44,19 @@ bool SProjectDescriptor::load(const std::filesystem::path& file)
             assetFolders = std::move(loaded);
     }
 
+    if (const auto folders = root.child("alwaysPackFolders"))
+    {
+        // An empty element is a valid choice (nothing always packed).
+        alwaysPackFolders.clear();
+        for (auto f : folders.children("folder"))
+        {
+            SString path = f.attribute("path").as_string();
+            if (path.empty()) continue;
+            if (path.str().back() != '/') path += "/";
+            alwaysPackFolders.push_back(path);
+        }
+    }
+
     startupScene = root.child("startupScene").attribute("path").as_string();
 
     if (const auto publish = root.child("publish"))
@@ -74,6 +87,10 @@ bool SProjectDescriptor::save(const std::filesystem::path& file) const
     auto folders = root.append_child("assetFolders");
     for (const auto& f : assetFolders)
         folders.append_child("folder").append_attribute("path").set_value(f.c_str());
+
+    auto alwaysPack = root.append_child("alwaysPackFolders");
+    for (const auto& f : alwaysPackFolders)
+        alwaysPack.append_child("folder").append_attribute("path").set_value(f.c_str());
 
     if (!startupScene.empty())
         root.append_child("startupScene").append_attribute("path").set_value(startupScene.c_str());

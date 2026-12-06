@@ -60,6 +60,7 @@ public:
     {
         if (!asset) return;
         thumbnailCache.evict(asset->getAssetId());
+        thumbnailRenderer.forgetFailure(asset->getAssetId());
         requestThumbnail(asset);
     }
 
@@ -136,6 +137,11 @@ public:
 protected:
     bool unregisterAsset(const SString& path) override;
 
+    // Warns (once per path) when a script looks up an asset by path that a
+    // published game would not contain: it is outside the always-pack
+    // folders, so it only ships if a scene happens to reference it.
+    void onScriptAssetLookup(const SString& reference, MAsset* asset) override;
+
 private:
     // Writable view of the active source. nullptr if the active source is
     // read-only (should not happen in the editor).
@@ -170,6 +176,7 @@ private:
     SString                pendingPingAssetId;
 
     std::set<SString>      directoryPaths;
+    std::set<SString>      scriptLookupWarned;   // paths already warned about (onScriptAssetLookup)
 
     MAssetTemplateRegistry templateRegistry;
     bool                   templatesRegistered = false;

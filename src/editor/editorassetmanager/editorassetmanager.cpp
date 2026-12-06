@@ -184,6 +184,31 @@ MAsset* MEditorAssetManager::reimportAsset(const SString& rawPath)
     return asset;
 }
 
+void MEditorAssetManager::onScriptAssetLookup(const SString& reference, MAsset* asset)
+{
+    if (!asset)
+        return;   // missing in the editor too - the script sees a null handle either way
+
+    const SString& path = asset->getPath();
+    // Engine assets ship with the engine, not through the project's packing.
+    if (path.str().rfind(ENGINE_ASSET_ROUTE, 0) == 0 || isInAlwaysPackFolder(path))
+        return;
+    if (!scriptLookupWarned.insert(path).second)
+        return;
+
+    SString folders;
+    for (const auto& folder : getAlwaysPackFolders())
+        folders += (folders.empty() ? "" : ", ") + folder;
+    if (folders.empty())
+        folders = "none set";
+
+    MWARN(SString::format(
+        "Script lookup MAssetManager.find(\"{0}\") works in the editor, but {1} is outside the always-pack "
+        "folders ({2}). A published game only contains it while a scene references it, otherwise the "
+        "lookup returns null. Move it into an always-pack folder.",
+        reference, path, folders));
+}
+
 bool MEditorAssetManager::unregisterAsset(const SString& path)
 {
     watcherThread.unwatchPath(path);
@@ -233,6 +258,9 @@ void MEditorAssetManager::handleWatcherEvents()
                     // Also rebuilds dependents (materials of a shader,
                     // cubemaps of a face texture).
                     reloadAsset(it->second);
+                    // The file changed: its preview is stale too. Needed now
+                    // that textures have thumbnails cached on disk.
+                    invalidateThumbnail(it->second);
                     ++totalHotReloadCount;
                 }
                 break;

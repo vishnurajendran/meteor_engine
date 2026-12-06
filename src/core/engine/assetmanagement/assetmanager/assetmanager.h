@@ -56,6 +56,19 @@ public:
     SCRIPT_BIND_FUNC_STATIC()
     static std::vector<SString> getAssetPaths();
 
+    // -- Always-pack folders -----------------------------------------------------
+    // Project folders (e.g. "assets/resources/") that a published game always
+    // contains, whether or not a scene references them. Scripts can only look
+    // up assets by path at runtime if they live in one of these (or are
+    // referenced by a scene); the editor warns when a script looks up one that
+    // does not. Paths end with '/'.
+    void setAlwaysPackFolders(std::vector<SString> folders);
+    [[nodiscard]] const std::vector<SString>& getAlwaysPackFolders() const { return alwaysPackFolders; }
+    [[nodiscard]] bool isInAlwaysPackFolder(const SString& assetPath) const;
+
+    // Used by the script API statics; calls onScriptAssetLookup().
+    void internal_onScriptAssetLookup(const SString& reference, const TAssetHandle<MAsset>& handle);
+
     virtual void refresh();
     virtual void init() override { };
 
@@ -110,6 +123,13 @@ public:
     static TMulticastDelegate<MAsset*>& onAssetReloaded();
 
 protected:
+    // Called by the script API statics (find, findById, findByReference,
+    // exists) - in practice only Lua calls them - with the requested
+    // reference and the asset it found (nullptr if none). Does not load the
+    // asset. The editor overrides it to warn about lookups that would fail
+    // in a published game.
+    virtual void onScriptAssetLookup(const SString& /*reference*/, MAsset* /*asset*/) {}
+
     // Default: createProjectSource({"assets/"}). The player will override
     // this to return the package source.
     virtual std::shared_ptr<IAssetSource> createDefaultSource();
@@ -135,6 +155,7 @@ protected:
 
 private:
     std::function<void(float)>    refreshProgress;
+    std::vector<SString>          alwaysPackFolders;
     mutable std::mutex            assetSourceMutex;   // asset loads on other threads (audio streaming) read it
     std::shared_ptr<IAssetSource> assetSource;
 };

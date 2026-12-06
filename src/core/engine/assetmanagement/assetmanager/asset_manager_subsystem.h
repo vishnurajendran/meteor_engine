@@ -26,6 +26,15 @@ public:
     [[nodiscard]] virtual std::shared_ptr<IAssetSource> getActiveAssetSource() = 0;
 
 public:
+    // -- Lookups and lazy loading ------------------------------------------------
+    // Assets are registered from their meta only (see MAsset::ensureLoaded).
+    // getAsset / getAssetById / getAssetFromReference just hand out a handle
+    // and load nothing; the asset loads the first time the handle is
+    // dereferenced (get(), ->, isValid()). The internal_unsafe_ getters load
+    // straight away. peekAsset / peekAssetById never load - use them where
+    // only the path, GUID, type or import settings are needed (asset browser,
+    // drag and drop type checks).
+    //
     // Every handle returned resolves by GUID. The path is only used to
     // locate the asset and extract its GUID at creation time.
     template <typename T>
@@ -81,6 +90,20 @@ public:
         return getAsset<T>(refString);
     }
 
+    // Registered asset at `path`, loaded or not. Does not load it and does not
+    // import it on demand (player). nullptr if not registered.
+    [[nodiscard]] MAsset* peekAsset(const SString& path) const
+    {
+        const auto it = assetMap.find(path);
+        return it != assetMap.end() ? it->second : nullptr;
+    }
+
+    [[nodiscard]] MAsset* peekAssetById(const SString& assetId) const
+    {
+        const auto it = assetMapByAssetId.find(assetId);
+        return it != assetMapByAssetId.end() ? it->second : nullptr;
+    }
+
     // -- Core assets -------------------------------------------------------------
     // Engine files looked up by name instead of GUID, with no meta and no
     // MAsset: shader include files and the Lua engine modules. Names are
@@ -109,11 +132,14 @@ public:
     // Rewrites any reference (path or guid) into the canonical "guid:<id>" form.
     // If the asset can't be found the original string is returned unchanged, so
     // a broken reference is never silently erased on save.
+    // Does not load the asset: the type is checked on the registered object.
     template <typename T = MAsset>
     SString toCanonicalReference(const SString& refString)
     {
         const auto handle = getAssetFromReference<T>(refString);
-        return handle.isValid() ? handle.toRefString() : refString;
+        if (handle.isNull())
+            return refString;
+        return dynamic_cast<T*>(peekAssetById(handle.getAssetId())) ? handle.toRefString() : refString;
     }
 
 protected:
@@ -131,7 +157,7 @@ protected:
             loadOnDemand(path);
 
         if (assetMap.contains(path))
-            return dynamic_cast<T*>(assetMap[path]);
+            return loadedOrNull<T>(assetMap[path]);
         return nullptr;
     }
 
@@ -143,20 +169,32 @@ protected:
             loadOnDemandById(assetId);
 
         if (assetMapByAssetId.contains(assetId))
-            return dynamic_cast<T*>(assetMapByAssetId[assetId]);
+            return loadedOrNull<T>(assetMapByAssetId[assetId]);
         return nullptr;
+    }
+
+    // The asset as a T, fully loaded; nullptr if it is not a T or failed to
+    // load. The type is checked first so a wrong-type lookup loads nothing.
+    template <typename T>
+    static T* loadedOrNull(MAsset* asset)
+    {
+        T* typed = dynamic_cast<T*>(asset);
+        return typed && typed->ensureLoaded() ? typed : nullptr;
     }
 
     // Single non-template static function returning MAsset*. Shared by every
     // TAssetHandle regardless of T. Type narrowing happens in
     // TAssetHandle::get() via dynamic_cast<T*>.
 
+    // Runs on every handle dereference, so the loaded case is one map lookup
+    // plus one compare. A lazy asset loads here on first use; one that failed
+    // to load resolves to nullptr, like a missing asset.
     static MAsset* resolveByGuid(const SString& assetId)
     {
         auto* mgr = instanceRef;
-        if (mgr->assetMapByAssetId.contains(assetId))
-            return mgr->assetMapByAssetId[assetId];
-        return mgr->loadOnDemandById(assetId);
+        const auto it = mgr->assetMapByAssetId.find(assetId);
+        MAsset* asset = it != mgr->assetMapByAssetId.end() ? it->second : mgr->loadOnDemandById(assetId);
+        return asset && asset->ensureLoaded() ? asset : nullptr;
     }
 
     // Lazy-loading hooks, called when a lookup misses. The editor imports

@@ -48,11 +48,13 @@ bool MAssetDropSpawner::canSpawn(const SString& assetId)
     if (!am || assetId.empty())
         return false;
 
-    // Each check is one map lookup + dynamic_cast.
-    return am->getAssetById<MStaticMeshAsset>(assetId).isValid()
-        || am->getAssetById<MSkeletalMeshAsset>(assetId).isValid()
-        || am->getAssetById<MAudioClipAsset>(assetId).isValid()
-        || am->getAssetById<MCompositionAsset>(assetId).isValid();
+    // Type check only - runs every frame while dragging, so it must not load
+    // the asset (peek, not a handle dereference).
+    MAsset* asset = am->peekAssetById(assetId);
+    return dynamic_cast<MStaticMeshAsset*>(asset)
+        || dynamic_cast<MSkeletalMeshAsset*>(asset)
+        || dynamic_cast<MAudioClipAsset*>(asset)
+        || dynamic_cast<MCompositionAsset*>(asset);
 }
 
 MSpatialEntity* MAssetDropSpawner::spawn(const SString& assetId)

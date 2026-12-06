@@ -1717,7 +1717,7 @@ void MEditorAssetWindow::drawCreateAssetPopup()
                             ImGui::AcceptDragDropPayload(MAssetReferenceControl::ASSET_REF_TARGET_KEY.c_str()))
                     {
                         const SString assetId(static_cast<const char*>(payload->Data));
-                        if (MAsset* asset = am->getAssetById<MAsset>(assetId).get())
+                        if (MAsset* asset = am->peekAssetById(assetId))   // path only - don't load it
                             value = asset->getPath().str();
                     }
                     ImGui::EndDragDropTarget();
@@ -1849,8 +1849,11 @@ void MEditorAssetWindow::onFileDoubleClicked(SAssetDirectoryNode* node)
 
 sf::Texture* MEditorAssetWindow::getFileIcon(IAssetManagerSubsystem* am, SAssetDirectoryNode* asset) const
 {
+    // A texture that is already loaded can show itself at no cost. One that
+    // is not shows the generic icon until its thumbnail is ready - loading it
+    // here would pull every texture in the folder into memory at full size.
     auto* texAsset = dynamic_cast<MTextureAsset*>(asset->getAsset());
-    if (texAsset && texAsset->getTexture()->getCoreTexture())
+    if (texAsset && texAsset->isLoaded())
         return texAsset->getTexture()->getCoreTexture();
 
     for (const auto& importer : *MAssetImporter::getImporters())

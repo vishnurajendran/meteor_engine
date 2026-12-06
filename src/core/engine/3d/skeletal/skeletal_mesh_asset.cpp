@@ -11,7 +11,29 @@ MSkeletalMeshAsset::MSkeletalMeshAsset(const SString& assetPath, const SModelImp
     , importSettings(settings)
 {
     importSettings.importAs = EModelImportAs::SkeletalMesh;
-    load();
+    markLazy();   // the file is imported by onLoad() on first use
+}
+
+void MSkeletalMeshAsset::onUnload()
+{
+    clear();
+    skeleton           = SSkeleton();
+    boundsMin          = boundsMax = jointBoundsPadding = SVector3(0.0f);
+    generation         = nextAnimationDataId();   // anything cached against the old data is stale
+}
+
+bool MSkeletalMeshAsset::requestReload()
+{
+    if (getLoadState() == EAssetLoadState::Unloaded)
+        return true;
+    if (getLoadState() == EAssetLoadState::Failed)
+    {
+        markLazy();
+        return ensureLoaded();
+    }
+    load();               // keeps the old data on failure
+    setLoadResult(valid);
+    return valid;
 }
 
 MSkeletalMeshAsset::~MSkeletalMeshAsset()
@@ -60,6 +82,7 @@ void MSkeletalMeshAsset::load()
 
 std::vector<SString> MSkeletalMeshAsset::getClipNames() const
 {
+    ensureLoaded();
     std::vector<SString> names;
     names.reserve(clips.size());
     for (const auto* clip : clips)

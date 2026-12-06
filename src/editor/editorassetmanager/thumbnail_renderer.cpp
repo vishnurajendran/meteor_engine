@@ -2,7 +2,9 @@
 
 #include <GL/glew.h>
 #include "thumbnail_renderer.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include "core/engine/3d/staticmesh/staticmesh.h"
@@ -10,6 +12,7 @@
 #include "core/engine/3d/skeletal/skeletal_mesh.h"
 #include "core/engine/3d/skeletal/skeletal_mesh_asset.h"
 #include "core/engine/assetmanagement/assetmanager/assetmanager.h"
+#include "core/engine/assetmanagement/source/asset_sources.h"
 #include "core/engine/subsystem/subsystem_registry.h"
 #include "core/engine/texture/textureasset.h"
 #include "core/graphics/core/material/MMaterialAsset.h"
@@ -24,6 +27,7 @@
 #include "core/graphics/core/render-pipeline/stages/resolve/resolve_stage.h"
 #include "core/graphics/core/render-pipeline/stages/transparent/transparent_stage.h"
 #include "core/utils/logger.h"
+#include "SFML/Graphics/Image.hpp"
 
 // -- Built-in Lambert shader (mesh thumbnails only) ----------------------------
 
@@ -209,9 +213,15 @@ void MThumbnailRenderer::requestThumbnail(MAsset* asset, MThumbnailCache& cache)
 {
     if (!asset) return;
     if (cache.has(asset->getAssetId())) return;
+    if (failedAssetIds.contains(asset->getAssetId())) return;
 
+    // Image textures only: a cubemap is an MTextureAsset too, but its file is
+    // XML and it keeps using its own texture as the icon (it is never lazy).
+    const auto* texture = dynamic_cast<MTextureAsset*>(asset);
     EThumbnailAssetType type = EThumbnailAssetType::Unknown;
-    if (dynamic_cast<MStaticMeshAsset*>(asset))
+    if (texture && texture->isLazy())
+        type = EThumbnailAssetType::Texture;
+    else if (dynamic_cast<MStaticMeshAsset*>(asset))
         type = EThumbnailAssetType::StaticMesh;
     else if (dynamic_cast<MSkeletalMeshAsset*>(asset))
         type = EThumbnailAssetType::SkeletalMesh;
@@ -252,11 +262,19 @@ bool MThumbnailRenderer::tick(MThumbnailCache& cache)
     if (cache.has(req.assetId)) return false;
 
     // The queued pointer may be stale: the asset can be deleted or recreated
-    // (reimported as another class) while the request waits. Resolve by GUID.
+    // (reimported as another class) while the request waits. Look it up by
+    // GUID again - peek, so the lookup itself loads nothing.
     auto* assetManager = MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>();
-    req.asset = assetManager ? assetManager->getAssetById<MAsset>(req.assetId).get() : nullptr;
+    req.asset = assetManager ? assetManager->peekAssetById(req.assetId) : nullptr;
     if (!req.asset) return false;
-    if (dynamic_cast<MStaticMeshAsset*>(req.asset))
+
+    // Lazy assets loaded only to render this thumbnail are unloaded when the
+    // scope ends; assets already in use stay loaded.
+    MAssetTransientLoadScope transientLoads;
+
+    if (const auto* texture = dynamic_cast<MTextureAsset*>(req.asset); texture && texture->isLazy())
+        req.type = EThumbnailAssetType::Texture;
+    else if (dynamic_cast<MStaticMeshAsset*>(req.asset))
         req.type = EThumbnailAssetType::StaticMesh;
     else if (dynamic_cast<MSkeletalMeshAsset*>(req.asset))
         req.type = EThumbnailAssetType::SkeletalMesh;
@@ -274,14 +292,82 @@ bool MThumbnailRenderer::tick(MThumbnailCache& cache)
         case EThumbnailAssetType::Material:
             thumb = renderMaterialThumbnail(dynamic_cast<MMaterialAsset*>(req.asset));
             break;
+        case EThumbnailAssetType::Texture:
+            thumb = renderTextureThumbnail(dynamic_cast<MTextureAsset*>(req.asset));
+            break;
         default:
             break;
     }
 
     if (thumb)
         cache.store(req.assetId, thumb);
+    else
+        failedAssetIds.insert(req.assetId);
 
     return thumb != nullptr;
+}
+
+// -- Texture thumbnail ---------------------------------------------------------
+
+sf::Texture* MThumbnailRenderer::renderTextureThumbnail(MTextureAsset* asset)
+{
+    if (!asset) return nullptr;
+
+    std::vector<std::uint8_t> bytes;
+    if (!MAssetSources::getActive()->readBytes(asset->getPath(), bytes) || bytes.empty())
+        return nullptr;
+
+    sf::Image source;
+    if (!source.loadFromMemory(bytes.data(), bytes.size()))
+        return nullptr;
+
+    const auto srcSize = source.getSize();
+    if (srcSize.x == 0 || srcSize.y == 0) return nullptr;
+
+    // Fit inside THUMBNAIL_SIZE, keeping the aspect ratio; never upscale.
+    const float scale = std::min(1.0f, static_cast<float>(THUMBNAIL_SIZE)
+                                       / static_cast<float>(std::max(srcSize.x, srcSize.y)));
+    const unsigned w = std::max(1u, static_cast<unsigned>(std::lround(srcSize.x * scale)));
+    const unsigned h = std::max(1u, static_cast<unsigned>(std::lround(srcSize.y * scale)));
+
+    // Box filter: each thumbnail pixel averages the source pixels it covers.
+    // Very large images are sampled on a grid of at most 8x8 per pixel.
+    const std::uint8_t* src = source.getPixelsPtr();
+    std::vector<std::uint8_t> pixels(static_cast<size_t>(w) * h * 4);
+    for (unsigned y = 0; y < h; ++y)
+    {
+        const size_t y0 = static_cast<size_t>(y) * srcSize.y / h;
+        const size_t y1 = std::max(y0 + 1, static_cast<size_t>(y + 1) * srcSize.y / h);
+        const size_t yStep = std::max<size_t>(1, (y1 - y0) / 8);
+        for (unsigned x = 0; x < w; ++x)
+        {
+            const size_t x0 = static_cast<size_t>(x) * srcSize.x / w;
+            const size_t x1 = std::max(x0 + 1, static_cast<size_t>(x + 1) * srcSize.x / w);
+            const size_t xStep = std::max<size_t>(1, (x1 - x0) / 8);
+
+            uint64_t sum[4] = {0, 0, 0, 0};
+            uint64_t count  = 0;
+            for (size_t sy = y0; sy < y1; sy += yStep)
+                for (size_t sx = x0; sx < x1; sx += xStep)
+                {
+                    const std::uint8_t* p = src + (sy * srcSize.x + sx) * 4;
+                    for (int c = 0; c < 4; ++c) sum[c] += p[c];
+                    ++count;
+                }
+
+            std::uint8_t* out = pixels.data() + (static_cast<size_t>(y) * w + x) * 4;
+            for (int c = 0; c < 4; ++c)
+                out[c] = static_cast<std::uint8_t>(sum[c] / count);
+        }
+    }
+
+    auto* tex = new sf::Texture();
+    if (!tex->loadFromImage(sf::Image({w, h}, pixels.data())))
+    {
+        delete tex;
+        return nullptr;
+    }
+    return tex;
 }
 
 // -- Mesh thumbnail ------------------------------------------------------------

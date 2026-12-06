@@ -25,29 +25,78 @@ namespace
     {
         return MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>();
     }
+
+    // Reports a script lookup to the manager without loading the asset.
+    TAssetHandle<MAsset> reportScriptLookup(IAssetManagerSubsystem* manager, const SString& reference,
+                                            const TAssetHandle<MAsset>& handle)
+    {
+        if (auto* assetManager = dynamic_cast<MAssetManager*>(manager))
+            assetManager->internal_onScriptAssetLookup(reference, handle);
+        return handle;
+    }
 }
+
+void MAssetManager::internal_onScriptAssetLookup(const SString& reference, const TAssetHandle<MAsset>& handle)
+{
+    onScriptAssetLookup(reference, handle.isNull() ? nullptr : peekAssetById(handle.getAssetId()));
+}
+
+// The handles below load nothing; the asset loads when the script first uses
+// the handle (see IAssetManagerSubsystem).
 
 TAssetHandle<MAsset> MAssetManager::find(const SString& path)
 {
     auto* manager = activeAssetManager();
-    return manager ? manager->getAsset<MAsset>(path) : TAssetHandle<MAsset>();
+    if (!manager) return {};
+    return reportScriptLookup(manager, path, manager->getAsset<MAsset>(path));
 }
 
 TAssetHandle<MAsset> MAssetManager::findById(const SString& assetId)
 {
     auto* manager = activeAssetManager();
-    return manager ? manager->getAssetById<MAsset>(assetId) : TAssetHandle<MAsset>();
+    if (!manager) return {};
+    return reportScriptLookup(manager, SString(ASSET_REF_GUID_PREFIX) + assetId, manager->getAssetById<MAsset>(assetId));
 }
 
 TAssetHandle<MAsset> MAssetManager::findByReference(const SString& reference)
 {
     auto* manager = activeAssetManager();
-    return manager ? manager->getAssetFromReference<MAsset>(reference) : TAssetHandle<MAsset>();
+    if (!manager) return {};
+    return reportScriptLookup(manager, reference, manager->getAssetFromReference<MAsset>(reference));
 }
 
+// True if an asset is registered at the path. Does not load it, so an asset
+// whose file turns out to be broken still "exists".
 bool MAssetManager::exists(const SString& path)
 {
-    return find(path).isValid();
+    return !find(path).isNull();
+}
+
+// ---------------------------------------------------------------------------
+// Always-pack folders
+// ---------------------------------------------------------------------------
+
+void MAssetManager::setAlwaysPackFolders(std::vector<SString> folders)
+{
+    for (auto& folder : folders)
+    {
+        folder = MAssetPath::normalize(folder);
+        if (!folder.empty() && folder.str().back() != '/')
+            folder += "/";
+    }
+    alwaysPackFolders = std::move(folders);
+}
+
+bool MAssetManager::isInAlwaysPackFolder(const SString& assetPath) const
+{
+    const std::string& p = assetPath.str();
+    for (const auto& folder : alwaysPackFolders)
+    {
+        const std::string& f = folder.str();
+        if (!f.empty() && p.size() > f.size() && p.compare(0, f.size(), f) == 0)
+            return true;
+    }
+    return false;
 }
 
 std::vector<SString> MAssetManager::getAssetPaths()

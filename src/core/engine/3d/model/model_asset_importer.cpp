@@ -65,12 +65,7 @@ MAsset* MModelAssetImporter::importAsset(SString path, const pugi::xml_document&
             break;
     }
 
-    if (!asset->isValid())
-    {
-        MERROR(SString::format("MModelAssetImporter::importAsset(): could not import {0} as {1}", path,
-                               SString(SModelImportSettings::toString(settings.importAs))));
-        delete asset;
-        return nullptr;
-    }
+    // All three are lazy: the file is imported on first use, so a broken file
+    // is reported then (MAsset::ensureLoaded) rather than here.
     return asset;
 }

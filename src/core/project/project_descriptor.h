@@ -11,6 +11,9 @@
 //     <assetFolders>
 //       <folder path="assets/"/>
 //     </assetFolders>
+//     <alwaysPackFolders>
+//       <folder path="assets/resources/"/>
+//     </alwaysPackFolders>
 //     <startupScene path="assets/scenes/main.scml"/>
 //     <publish version="1.0.0" buildNumber="1" publisher="" outputDirectory="" maxPakSizeMB="512"/>
 //   </project>
@@ -37,6 +40,9 @@ struct SProjectDescriptor
     SString              id;             // GUID, stable across renames/moves
     SString              engineVersion;  // informational for now
     std::vector<SString> assetFolders = { "assets/" };   // relative to the project root
+    // Always included in a published game, referenced or not - the only place
+    // scripts can reliably look assets up by path (MAssetManager.find).
+    std::vector<SString> alwaysPackFolders = { "assets/resources/" };
     SString              startupScene;   // asset path, optional
 
     // Product / publish settings: edited in Project Settings > Product and in
