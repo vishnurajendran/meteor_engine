@@ -58,8 +58,8 @@ public static class LuaTypeDefEmitter
         EmitSelfGlobal(sb);
 
         var filePath = Path.Combine(outputDir, "meteor_api.lua");
-        File.WriteAllText(filePath, sb.ToString());
-        Console.WriteLine($"  Generated: meteor_api.lua (LuaLS type definitions)");
+        var written = GeneratedFiles.WriteIfChanged(filePath, sb.ToString());
+        Console.WriteLine($"  Generated: meteor_api.lua (LuaLS type definitions)" + (written ? "" : " (unchanged)"));
     }
 
     // ---- Header -------------------------------------------------------------

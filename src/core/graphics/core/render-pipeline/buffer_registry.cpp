@@ -30,7 +30,10 @@ void MBufferRegistery::setRenderBuffer(SRenderBuffer* renderBuffer)
 {
     if (renderBuffer == nullptr) return;
 
-    if (renderBufferHandle != nullptr)
+    // Re-setting the same target (e.g. to resize to it) must not unbind it:
+    // for a window that deactivates its GL context, and the resize that
+    // follows then runs every GL call with no context.
+    if (renderBufferHandle != nullptr && renderBufferHandle != renderBuffer)
         renderBufferHandle->unbind();
 
     renderBufferHandle = renderBuffer;

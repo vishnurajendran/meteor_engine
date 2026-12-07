@@ -5,6 +5,8 @@
 #ifndef METEOR_ENGINE_OBJECT_H
 #define METEOR_ENGINE_OBJECT_H
 
+#include <vector>
+
 #include "core/utils/sstring.h"
 #include "object_class_macros.h" // DEFINE_MOBJECT_CLASS
 #include "core/engine/scripting/script_binding_macros.h"
@@ -26,6 +28,14 @@ public:
 
     SCRIPT_BIND_FUNC()
     virtual bool equals(const MObject* obj) const;
+
+    // Assets this object refers to, each as "guid:<id>" (or a bare asset path
+    // for a reference that was never resolved). Never loads anything.
+    // Default: every asset-reference field (DECLARE_FIELD with a TAssetRef) of
+    // objects that are SerializedClassBase - entities, materials, settings.
+    // Override to add references kept outside fields; call the base first.
+    // Used by the editor's reference visualizer.
+    [[nodiscard]] virtual std::vector<SString> getReferences() const;
 
     static void operator delete(void* ptr);
 

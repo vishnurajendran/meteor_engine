@@ -18,9 +18,11 @@
 #ifndef RML_RENDER_INTERFACE_H
 #define RML_RENDER_INTERFACE_H
 
+#include <unordered_map>
 #include <unordered_set>
 
 #include "RmlUi_Renderer_GL3.h"
+#include "core/engine/assetmanagement/asset/asset_handle.h"
 
 class MRmlRenderInterface : public RenderInterface_GL3
 {
@@ -37,7 +39,9 @@ public:
 
 private:
     std::unordered_set<Rml::TextureHandle> ownedTextures;   // RmlUi's own - deleted on release
-    std::unordered_set<Rml::TextureHandle> assetTextures;   // an MTextureAsset's - never deleted here
+    // An MTextureAsset's GL texture - never deleted here. The handle holds the
+    // asset so eviction can't unload it while RmlUi still draws with the id.
+    std::unordered_map<Rml::TextureHandle, TAssetHandle<MAsset>> assetTextures;
     std::unordered_set<std::string>        warnedNonUiTextures;
 };
 

@@ -28,35 +28,43 @@ public:
     MSkeletalMeshAsset(const SString& path, const SModelImportSettings& settings);
     ~MSkeletalMeshAsset() override;
 
-    [[nodiscard]] const std::vector<MSkeletalMesh*>& getMeshes() const { return meshes; }
-    [[nodiscard]] const SSkeleton& getSkeleton() const { return skeleton; }
+    // Every data accessor loads the file on first call (lazy asset).
+    [[nodiscard]] const std::vector<MSkeletalMesh*>& getMeshes() const { ensureLoaded(); return meshes; }
+    [[nodiscard]] const SSkeleton& getSkeleton() const { ensureLoaded(); return skeleton; }
 
     SCRIPT_BIND_FUNC()
-    int getSubMeshCount() const { return static_cast<int>(meshes.size()); }
+    int getSubMeshCount() const { ensureLoaded(); return static_cast<int>(meshes.size()); }
     SCRIPT_BIND_FUNC()
-    int getBoneCount() const { return skeleton.getBoneCount(); }
+    int getBoneCount() const { ensureLoaded(); return skeleton.getBoneCount(); }
     SCRIPT_BIND_FUNC()
     std::vector<SString> getClipNames() const;
 
     // IAnimationClipSource
-    const std::vector<MAnimClip*>& getClips() const override { return clips; }
-    [[nodiscard]] uint64_t getClipGeneration() const override { return generation; }
+    const std::vector<MAnimClip*>& getClips() const override { ensureLoaded(); return clips; }
+    [[nodiscard]] uint64_t getClipGeneration() const override { ensureLoaded(); return generation; }
 
-    // Changes on every successful (re)load - entities rebuild their GPU
-    // buffers and clip tables when it does.
-    [[nodiscard]] uint64_t getGeneration() const { return generation; }
+    // Changes on every successful (re)load and on unload - entities rebuild
+    // their GPU buffers and clip tables when it does.
+    [[nodiscard]] uint64_t getGeneration() const { ensureLoaded(); return generation; }
 
     // Bind pose, scaled, pivot applied.
-    [[nodiscard]] SVector3 getBoundsMin() const { return boundsMin; }
-    [[nodiscard]] SVector3 getBoundsMax() const { return boundsMax; }
-    [[nodiscard]] SVector3 getJointBoundsPadding() const { return jointBoundsPadding; }
+    [[nodiscard]] SVector3 getBoundsMin() const { ensureLoaded(); return boundsMin; }
+    [[nodiscard]] SVector3 getBoundsMax() const { ensureLoaded(); return boundsMax; }
+    [[nodiscard]] SVector3 getJointBoundsPadding() const { ensureLoaded(); return jointBoundsPadding; }
 
     // -- Import settings (take effect on reload) ---------------------------------
     const SModelImportSettings& getImportSettings() const { return importSettings; }
     SModelImportSettings&       getImportSettings()       { return importSettings; }
     bool saveImportSettings() { return importSettings.saveToMeta(path); }
 
-    bool requestReload() override { load(); return valid; }
+    bool requestReload() override;
+
+    // Mesh data counted twice (CPU copy + GPU buffers). Clips are not counted.
+    [[nodiscard]] size_t getMemoryFootprint() const override;
+
+protected:
+    bool onLoad() override { load(); return valid; }
+    void onUnload() override;
 
 private:
     // On failure the previously loaded data is kept.

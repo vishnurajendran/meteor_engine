@@ -44,6 +44,19 @@ bool SProjectDescriptor::load(const std::filesystem::path& file)
             assetFolders = std::move(loaded);
     }
 
+    if (const auto folders = root.child("alwaysPackFolders"))
+    {
+        // An empty element is a valid choice (nothing always packed).
+        alwaysPackFolders.clear();
+        for (auto f : folders.children("folder"))
+        {
+            SString path = f.attribute("path").as_string();
+            if (path.empty()) continue;
+            if (path.str().back() != '/') path += "/";
+            alwaysPackFolders.push_back(path);
+        }
+    }
+
     startupScene = root.child("startupScene").attribute("path").as_string();
 
     if (const auto publish = root.child("publish"))
@@ -53,6 +66,15 @@ bool SProjectDescriptor::load(const std::filesystem::path& file)
         publisher              = publish.attribute("publisher").as_string();
         publishOutputDirectory = publish.attribute("outputDirectory").as_string();
         maxPakSizeMB           = publish.attribute("maxPakSizeMB").as_int(maxPakSizeMB);
+        publishPackEverything  = publish.attribute("packEverything").as_bool(false);
+        if (const auto scenes = publish.child("scenes"))
+        {
+            publishScenesSet = true;
+            publishScenes.clear();
+            for (auto scene : scenes.children("scene"))
+                if (const SString path = scene.attribute("path").as_string(); !path.empty())
+                    publishScenes.push_back(path);
+        }
     }
 
     if (formatVersion > CURRENT_FORMAT_VERSION)
@@ -75,6 +97,10 @@ bool SProjectDescriptor::save(const std::filesystem::path& file) const
     for (const auto& f : assetFolders)
         folders.append_child("folder").append_attribute("path").set_value(f.c_str());
 
+    auto alwaysPack = root.append_child("alwaysPackFolders");
+    for (const auto& f : alwaysPackFolders)
+        alwaysPack.append_child("folder").append_attribute("path").set_value(f.c_str());
+
     if (!startupScene.empty())
         root.append_child("startupScene").append_attribute("path").set_value(startupScene.c_str());
 
@@ -84,6 +110,13 @@ bool SProjectDescriptor::save(const std::filesystem::path& file) const
     publish.append_attribute("publisher").set_value(publisher.c_str());
     publish.append_attribute("outputDirectory").set_value(publishOutputDirectory.c_str());
     publish.append_attribute("maxPakSizeMB").set_value(maxPakSizeMB);
+    publish.append_attribute("packEverything").set_value(publishPackEverything);
+    if (publishScenesSet)
+    {
+        auto scenes = publish.append_child("scenes");
+        for (const auto& path : publishScenes)
+            scenes.append_child("scene").append_attribute("path").set_value(path.c_str());
+    }
 
     if (!doc.save_file(file.c_str()))
     {

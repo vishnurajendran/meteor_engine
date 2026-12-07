@@ -48,12 +48,17 @@ public:
     SCRIPT_BIND_FUNC()
     MSpatialEntity* find(const SString& path);
 
-    template<typename T>
+    // Entity defaults to MSpatialEntity and is never passed. It makes the call
+    // below depend on a template parameter, so it is checked when findT is
+    // used rather than here: scene.h and spatial.h include each other, and
+    // when spatial.h comes first MSpatialEntity is still incomplete at this
+    // point (GCC warned "invalid use of incomplete type" for every file).
+    template<typename T, typename Entity = MSpatialEntity>
     T* findT(SString name) {
         if (rootEntities.size() <= 0)
             return NULL;
 
-        for (auto rootEntity : rootEntities) {
+        for (Entity* rootEntity : rootEntities) {
             auto res = rootEntity->template findT<T>(name);
             if (res != NULL)
                 return res;

@@ -26,6 +26,12 @@
 // -- Creation ------------------------------------------------------------------
 //   Handles should only be created through MAssetManager.
 //   Do not construct handles manually unless you supply a valid resolver.
+//
+// -- Holding -------------------------------------------------------------------
+//   Every live handle (each copy) counts as a holder of its asset, so the
+//   asset is never evicted while one exists (see asset_ref_count.h). Keep a
+//   handle for as long as you use data taken out of the asset - a GL texture
+//   id, a mesh pointer. A moved-from handle is null.
 // -----------------------------------------------------------------------------
 
 #pragma once
@@ -33,6 +39,7 @@
 #define ASSETHANDLE_H
 
 #include <cstddef>
+#include <utility>
 #include <type_traits>
 #include "core/engine/assetmanagement/asset/asset.h"
 
@@ -59,15 +66,67 @@ public:
     using ResolveFunc = MAsset*(*)(const SString&);
 
 private:
-    SString     assetId;                          // always a GUID
-    ResolveFunc resolveFunc = nullptr;
+    SString          assetId;                     // always a GUID
+    ResolveFunc      resolveFunc = nullptr;
+    SAssetRefRecord* record      = nullptr;       // holder count for assetId
 
 public:
     TAssetHandle() = default;
 
     // Primary constructor - called by the asset manager when handing out handles.
     TAssetHandle(const SString& id, ResolveFunc resolver)
-        : assetId(id), resolveFunc(resolver) {}
+        : TAssetHandle(id, resolver, MAssetRefRegistry::acquire(id)) {}
+
+    // With the record already known (the manager has the asset): no lookup.
+    TAssetHandle(const SString& id, ResolveFunc resolver, SAssetRefRecord* refRecord)
+        : assetId(id), resolveFunc(resolver), record(refRecord)
+    {
+        MAssetRefRegistry::addHolder(record);
+    }
+
+    TAssetHandle(const TAssetHandle& other)
+        : assetId(other.assetId), resolveFunc(other.resolveFunc), record(other.record)
+    {
+        MAssetRefRegistry::addHolder(record);
+    }
+
+    TAssetHandle(TAssetHandle&& other) noexcept
+        : assetId(std::move(other.assetId)), resolveFunc(other.resolveFunc), record(other.record)
+    {
+        other.assetId.clear();
+        other.resolveFunc = nullptr;
+        other.record      = nullptr;
+    }
+
+    TAssetHandle& operator=(const TAssetHandle& other)
+    {
+        if (this != &other)
+        {
+            MAssetRefRegistry::addHolder(other.record);   // before releasing ours: same record is fine
+            MAssetRefRegistry::removeHolder(record);
+            assetId     = other.assetId;
+            resolveFunc = other.resolveFunc;
+            record      = other.record;
+        }
+        return *this;
+    }
+
+    TAssetHandle& operator=(TAssetHandle&& other) noexcept
+    {
+        if (this != &other)
+        {
+            MAssetRefRegistry::removeHolder(record);
+            assetId     = std::move(other.assetId);
+            resolveFunc = other.resolveFunc;
+            record      = other.record;
+            other.assetId.clear();
+            other.resolveFunc = nullptr;
+            other.record      = nullptr;
+        }
+        return *this;
+    }
+
+    ~TAssetHandle() { MAssetRefRegistry::removeHolder(record); }
 
     // -- Converting constructor ------------------------------------------------
     // Allows conversion between any TAssetHandle<U> and TAssetHandle<T> as
@@ -83,8 +142,10 @@ public:
     TAssetHandle(const TAssetHandle<U>& other)  // NOLINT(google-explicit-constructor)
         : assetId(other.assetId)
         , resolveFunc(other.resolveFunc)
+        , record(other.record)
     {
         static_assert(std::is_base_of_v<MAsset, U>, "U must inherit from MAsset");
+        MAssetRefRegistry::addHolder(record);
     }
 
     // -- Resolution ------------------------------------------------------------

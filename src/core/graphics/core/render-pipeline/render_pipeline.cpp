@@ -13,6 +13,7 @@
 #include "core/engine/subsystem/subsystem_registry.h"
 #include "core/graphics/core/render-pipeline/render_pipeline_manager_interface.h"
 #include "render_queue.h"
+#include "shader_globals.h"
 #include "stages/clear/clear_stage.h"
 #include "stages/composite/composite_stage.h"
 #include "stages/lighting/lighting_stage.h"
@@ -203,6 +204,11 @@ void MRenderPipeline::render()
     START_PROFILING_SAMPLE("RenderPipeline.Render")
     if (!initialised || !bufferRegistry.getRenderBuffer())
         return;
+
+    // Time and this target's size for every shader (meteor_frame_utils.glsl).
+    // Here rather than in preRender: another pipeline (thumbnails) may render
+    // between this one's preRender and render.
+    MShaderGlobals::update(bufferRegistry.getRenderBuffer()->getResolution());
 
     for (auto* stage : renderStages)
         stage->render(this);

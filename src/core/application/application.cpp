@@ -16,4 +16,5 @@ void MApplication::startFrame()
         : 0.0f;
     lastFrameStart = now;
     hasLastFrame   = true;
+    ++frameIndex;
 }

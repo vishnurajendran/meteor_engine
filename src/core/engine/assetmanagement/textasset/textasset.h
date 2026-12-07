@@ -8,6 +8,7 @@
 
 SCRIPT_BIND_CLASS()
 class MTextAsset : public MAsset {
+    DEFINE_OBJECT_SUBCLASS(MTextAsset)
 private:
     SString text;
 public:

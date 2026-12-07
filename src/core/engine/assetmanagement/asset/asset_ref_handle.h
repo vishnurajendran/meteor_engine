@@ -40,6 +40,11 @@
 //   meshAsset = someHandle;
 //   meshAsset = someRawPtr;
 //
+// Holding: a TAssetRef with a GUID counts as a holder of the asset (like a
+// TAssetHandle, see asset_ref_count.h), so an entity's mesh, material or
+// clip sources are never evicted while the entity exists. A path-only
+// reference starts holding once resolve() learns the GUID.
+//
 
 template <typename T>
 class TAssetRef
@@ -54,19 +59,24 @@ public:
     // Construct from an asset ID string (the GUID from the .meta file).
     explicit TAssetRef(const SString& assetId)
         : m_assetId(assetId)
-    {}
+    {
+        holdCurrentId();
+    }
 
     // Construct with both ID and path explicitly.
     TAssetRef(const SString& assetId, const SString& path)
         : m_assetId(assetId)
         , m_path(path)
-    {}
+    {
+        holdCurrentId();
+    }
 
     // Construct from an existing handle. Captures both GUID and path if the
     // asset is currently loaded.
     TAssetRef(const TAssetHandle<T>& handle) // NOLINT(google-explicit-constructor)
         : m_assetId(handle.getAssetId())
     {
+        holdCurrentId();
         if (T* asset = handle.get())
             m_path = asset->getPath();
     }
@@ -78,10 +88,53 @@ public:
         {
             m_assetId = asset->getAssetId();
             m_path    = asset->getPath();
+            holdCurrentId();
         }
     }
 
-    ~TAssetRef() = default;
+    TAssetRef(const TAssetRef& other)
+        : m_assetId(other.m_assetId), m_path(other.m_path), m_record(other.m_record)
+    {
+        MAssetRefRegistry::addHolder(m_record);
+    }
+
+    TAssetRef(TAssetRef&& other) noexcept
+        : m_assetId(std::move(other.m_assetId)), m_path(std::move(other.m_path)), m_record(other.m_record)
+    {
+        other.m_assetId.clear();
+        other.m_path.clear();
+        other.m_record = nullptr;
+    }
+
+    TAssetRef& operator=(const TAssetRef& other)
+    {
+        if (this != &other)
+        {
+            MAssetRefRegistry::addHolder(other.m_record);
+            MAssetRefRegistry::removeHolder(m_record);
+            m_assetId = other.m_assetId;
+            m_path    = other.m_path;
+            m_record  = other.m_record;
+        }
+        return *this;
+    }
+
+    TAssetRef& operator=(TAssetRef&& other) noexcept
+    {
+        if (this != &other)
+        {
+            MAssetRefRegistry::removeHolder(m_record);
+            m_assetId = std::move(other.m_assetId);
+            m_path    = std::move(other.m_path);
+            m_record  = other.m_record;
+            other.m_assetId.clear();
+            other.m_path.clear();
+            other.m_record = nullptr;
+        }
+        return *this;
+    }
+
+    ~TAssetRef() { MAssetRefRegistry::removeHolder(m_record); }
 
     // -- assignment ----------------------------------------------------------
 
@@ -89,6 +142,7 @@ public:
     {
         m_assetId = handle.getAssetId();
         m_path    = SString{};
+        holdCurrentId();
         if (T* asset = handle.get())
             m_path = asset->getPath();
         return *this;
@@ -106,6 +160,7 @@ public:
             m_assetId = SString{};
             m_path    = SString{};
         }
+        holdCurrentId();
         return *this;
     }
 
@@ -151,6 +206,7 @@ public:
             {
                 // Backfill the GUID so future resolves skip the fallback.
                 m_assetId = asset->getAssetId();
+                holdCurrentId();
                 return asset;
             }
         }
@@ -175,7 +231,7 @@ public:
     // -- ID and path access (for serialization and inspector) ----------------
 
     const SString& getAssetId() const { return m_assetId; }
-    void setAssetId(const SString& id) { m_assetId = id; }
+    void setAssetId(const SString& id) { m_assetId = id; holdCurrentId(); }
 
     const SString& getPath() const { return m_path; }
     void setPath(const SString& path) { m_path = path; }
@@ -199,6 +255,19 @@ private:
     // observable state.
     mutable SString m_assetId;
     mutable SString m_path;
+    mutable SAssetRefRecord* m_record = nullptr;   // holder count for m_assetId
+
+    // Holds the record of the current m_assetId, releasing the previous one.
+    // Const because resolve() backfills the id (cache, see above).
+    void holdCurrentId() const
+    {
+        SAssetRefRecord* next = MAssetRefRegistry::acquire(m_assetId);
+        if (next == m_record)
+            return;
+        MAssetRefRegistry::addHolder(next);
+        MAssetRefRegistry::removeHolder(m_record);
+        m_record = next;
+    }
 };
 
 #endif // ASSET_REF_HANDLE_H

@@ -4,6 +4,7 @@
 #include "core/engine/assetmanagement/assetmanager/assetimporter.h"
 #include "core/engine/texture/textureasset.h"
 #include "editor/editorassetmanager/editorassetmanager.h"
+#include "editor/editorwindows/references/editor_reference_window.h"
 #include "editor/editorwindows/inspectordrawer/controls/asset_reference_controls.h"
 #include "editor/app/editorapplication.h"
 #include "editor/window/menubar/menubartree.h"
@@ -1216,6 +1217,14 @@ void MEditorAssetWindow::openContextMenu(SAssetDirectoryNode* node)
     if (target && !target->isDirectory)
     {
         if (ImGui::MenuItem("Open")) onFileDoubleClicked(target);
+        if (ImGui::MenuItem("Show References", nullptr, false, target->getAsset() != nullptr))
+        {
+            if (auto* window = MEditorSubWindowRegistry::get<MEditorReferenceWindow>())
+            {
+                window->focusAsset(target->getAsset()->getAssetId());
+                MEditorSubWindowRegistry::setOpen(MEditorReferenceWindow::staticTypeInfo().name, true);
+            }
+        }
         ImGui::Separator();
     }
 
@@ -1307,6 +1316,33 @@ void MEditorAssetWindow::drawDeleteConfirmModal()
     else
     {
         ImGui::Text("Delete \"%s\"?", name);
+
+        // Assets that reference this one keep the reference, now pointing at
+        // nothing. Say which, from the reference map.
+        auto* editorAM = dynamic_cast<MEditorAssetManager*>(
+            MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>());
+        const MAsset* asset = pendingDeleteNode ? pendingDeleteNode->getAsset() : nullptr;
+        if (editorAM && asset)
+        {
+            const auto& users = editorAM->getReferenceMap().getUsedBy(asset->getAssetId());
+            if (!users.empty())
+            {
+                ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.3f, 1.f));
+                ImGui::Text("Used by %d asset%s - their references will break:",
+                            static_cast<int>(users.size()), users.size() == 1 ? "" : "s");
+                ImGui::PopStyleColor();
+
+                constexpr size_t MAX_LISTED = 6;
+                for (size_t i = 0; i < users.size() && i < MAX_LISTED; ++i)
+                {
+                    const MAsset* user = editorAM->peekAssetById(users[i]);
+                    ImGui::BulletText("%s", user ? user->getPath().c_str() : users[i].c_str());
+                }
+                if (users.size() > MAX_LISTED)
+                    ImGui::TextDisabled("...and %d more", static_cast<int>(users.size() - MAX_LISTED));
+            }
+        }
     }
 
     ImGui::Spacing();
@@ -1717,7 +1753,7 @@ void MEditorAssetWindow::drawCreateAssetPopup()
                             ImGui::AcceptDragDropPayload(MAssetReferenceControl::ASSET_REF_TARGET_KEY.c_str()))
                     {
                         const SString assetId(static_cast<const char*>(payload->Data));
-                        if (MAsset* asset = am->getAssetById<MAsset>(assetId).get())
+                        if (MAsset* asset = am->peekAssetById(assetId))   // path only - don't load it
                             value = asset->getPath().str();
                     }
                     ImGui::EndDragDropTarget();
@@ -1849,8 +1885,11 @@ void MEditorAssetWindow::onFileDoubleClicked(SAssetDirectoryNode* node)
 
 sf::Texture* MEditorAssetWindow::getFileIcon(IAssetManagerSubsystem* am, SAssetDirectoryNode* asset) const
 {
+    // A texture that is already loaded can show itself at no cost. One that
+    // is not shows the generic icon until its thumbnail is ready - loading it
+    // here would pull every texture in the folder into memory at full size.
     auto* texAsset = dynamic_cast<MTextureAsset*>(asset->getAsset());
-    if (texAsset && texAsset->getTexture()->getCoreTexture())
+    if (texAsset && texAsset->isLoaded())
         return texAsset->getTexture()->getCoreTexture();
 
     for (const auto& importer : *MAssetImporter::getImporters())

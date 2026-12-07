@@ -27,17 +27,21 @@ public:
     SCRIPT_BIND_FUNC()
     std::vector<SString> getClipNames() const;
     SCRIPT_BIND_FUNC()
-    int getClipCount() const { return static_cast<int>(clips.size()); }
+    int getClipCount() const { ensureLoaded(); return static_cast<int>(clips.size()); }
 
-    // IAnimationClipSource
-    const std::vector<MAnimClip*>& getClips() const override { return clips; }
-    [[nodiscard]] uint64_t getClipGeneration() const override { return generation; }
+    // IAnimationClipSource - load the file on first call (lazy asset)
+    const std::vector<MAnimClip*>& getClips() const override { ensureLoaded(); return clips; }
+    [[nodiscard]] uint64_t getClipGeneration() const override { ensureLoaded(); return generation; }
 
     const SModelImportSettings& getImportSettings() const { return importSettings; }
     SModelImportSettings&       getImportSettings()       { return importSettings; }
     bool saveImportSettings() { return importSettings.saveToMeta(path); }
 
-    bool requestReload() override { load(); return valid; }
+    bool requestReload() override;
+
+protected:
+    bool onLoad() override { load(); return valid; }
+    void onUnload() override;
 
 private:
     void load();   // keeps the old clips on failure

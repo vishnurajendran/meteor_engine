@@ -39,7 +39,7 @@ The full list is on the [Features](https://github.com/vishnurajendran/meteor_eng
 
 ## Quick start
 
-Requires **Windows**, **MSYS2 UCRT64** (`gcc`, `cmake`, `ninja`), **Git**, the **.NET 8 SDK** (the Lua binding generator runs on every build) and optionally the **.NET 9 SDK** (the launcher; skip it with `-DMETEOR_BUILD_LAUNCHER=OFF`). CMake fetches every C++ dependency itself.
+Requires **Windows**, **MSYS2 UCRT64** (`gcc`, `cmake`, `ninja`), **Git**, the **.NET 10 SDK** (the Lua binding generator runs on every build; the launcher also uses it and can be skipped with `-DMETEOR_BUILD_LAUNCHER=OFF`). CMake fetches every C++ dependency itself.
 
 ```sh
 git clone https://github.com/vishnurajendran/meteor_engine.git
@@ -75,7 +75,7 @@ More in the [Scripting Guide](https://github.com/vishnurajendran/meteor_engine/w
 
 ## Tech stack
 
-C++20 (MinGW-w64 GCC) · OpenGL 4.6, GLEW, GLM, stb · SFML 3 · Dear ImGui, ImGui-SFML, ImGuizmo, ImGuiFileDialog · RmlUi · Jolt Physics · miniaudio · Lua 5.4 + sol2 · Assimp · pugixml, [Serialized Class](https://github.com/vishnurajendran/serialized_class) · spdlog · .NET 8 / 9 for tooling
+C++20 (MinGW-w64 GCC) · OpenGL 4.6, GLEW, GLM, stb · SFML 3 · Dear ImGui, ImGui-SFML, ImGuizmo, ImGuiFileDialog · RmlUi · Jolt Physics · miniaudio · Lua 5.4 + sol2 · Assimp · pugixml, [Serialized Class](https://github.com/vishnurajendran/serialized_class) · spdlog · .NET 10 for tooling
 
 Versions and how each is built: [Build System](https://github.com/vishnurajendran/meteor_engine/wiki/Build-System).
 

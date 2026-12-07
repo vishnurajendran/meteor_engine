@@ -47,6 +47,8 @@ private:
     void createUIViewport();
     // Window mouse events -> the input subsystem (SInput's mouse queries).
     void subscribeMouseInput();
+    // Window resizes -> the render pipeline's buffers.
+    void subscribeWindowResize();
 
 public:
     MPlayerApplication();
@@ -69,5 +71,6 @@ private:
     MViewport* uiViewport = nullptr;
     SScopedCallbackDelegateHandle windowEventSubscription;
     SScopedCallbackDelegateHandle mouseInputSubscription;
+    SScopedCallbackDelegateHandle windowResizedSubscription;
 };
 #endif //METEOR_ENGINE_PLAYERAPPLICATION_H

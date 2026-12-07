@@ -95,6 +95,9 @@ public:
     // -- Animation sources (MAnimClipAsset or MSkeletalMeshAsset) -------------------
     // Ordered: for clips with the same name, a later source wins.
     [[nodiscard]] int getAnimationSourceCount() const { return static_cast<int>(animationSources.size()); }
+
+    // Fields, plus the animation sources (kept in a plain vector).
+    [[nodiscard]] std::vector<SString> getReferences() const override;
     [[nodiscard]] const TAssetRef<MAsset>& getAnimationSource(int index) const { return animationSources[index]; }
     void addAnimationSource(const TAssetRef<MAsset>& source);
     void setAnimationSource(int index, const TAssetRef<MAsset>& source);
@@ -266,12 +269,13 @@ private:
 
     mutable bool warnedPoseWrite = false;
 
-#if METEOR_EDITOR
+    // Editor-only (clip preview, skeleton gizmo), but declared in every build:
+    // core is compiled once for the editor and the player, so the class must
+    // have the same layout in both. Never put data members under #if METEOR_EDITOR.
     SString previewClip;
     bool    previewPlaying = false;
     float   previewSeek    = -1.0f;
     bool    debug_drawSkeleton = false;
-#endif
 };
 
 #endif // SKELETAL_MESH_ENTITY_H

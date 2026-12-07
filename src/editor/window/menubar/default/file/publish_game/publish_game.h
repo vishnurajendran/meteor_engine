@@ -3,10 +3,10 @@
 //
 // File / Publish Game...
 //
-// Opens the publish settings dialog (output folder, game name, version,
-// publisher, startup scene, pak size). Publish starts MGamePublisher and
-// shows a modal progress popup that blocks the editor until the build
-// finishes, fails or is cancelled. Settings are saved to the .mtproj.
+// Opens the Publish window (editor/publishing/publish_window.h): basic info,
+// scenes, assets, packaging and a summary. Publishing there starts
+// MGamePublisher; this item shows the modal progress popup that blocks the
+// editor until the build finishes, fails or is cancelled.
 //
 
 #ifndef PUBLISH_GAME_MENUBAR_ITEM_H
@@ -25,10 +25,7 @@ public:
     void drawPopup() override;
 
 private:
-    void loadSettingsFromProject();
-    void drawSettingsDialog();
     void drawProgressPopup();
-    bool startPublish();
 
     static bool registered;
 };

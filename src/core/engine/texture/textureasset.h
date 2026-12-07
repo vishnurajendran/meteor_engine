@@ -81,9 +81,14 @@ public:
     explicit MTextureAsset(const SString& path);
     MTextureAsset(const SString& path, const pugi::xml_node& importSettings);
 
+    // Loads the image on first call (lazy asset). Never nullptr: a texture
+    // that failed to load returns an empty MTexture (id 0), as before.
     SCRIPT_BIND_FUNC()
     virtual MTexture* getTexture();
     bool requestReload() override;
+
+    // GPU texture: 4 bytes a pixel (less when compressed), +1/3 for mipmaps.
+    [[nodiscard]] size_t getMemoryFootprint() const override;
 
     // ── Import settings accessors ─────────────────────────────────────────
     ETextureFilterMin   getFilterMin()     const { return filterMin; }
@@ -118,6 +123,10 @@ public:
     // ── Persistence ───────────────────────────────────────────────────────
     void loadImportSettings(const pugi::xml_node& node);
     bool saveImportSettings();
+
+protected:
+    bool onLoad() override;
+    void onUnload() override;
 
 private:
     bool loadWithSettings();

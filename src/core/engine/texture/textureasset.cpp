@@ -197,24 +197,65 @@ static sf::Image resizeImage(const sf::Image& src, unsigned int newW, unsigned i
 
 MTextureAsset::MTextureAsset() : MAsset("") {}
 
+// Lightweight load: only the import settings from the meta. The image is
+// read and uploaded by onLoad() on first use.
 MTextureAsset::MTextureAsset(const SString& path) : MAsset(path.c_str())
 {
-    valid = loadWithSettings();
+    markLazy();
 }
 
 MTextureAsset::MTextureAsset(const SString& path, const pugi::xml_node& importSettings)
     : MAsset(path.c_str())
 {
     loadImportSettings(importSettings);
-    valid = loadWithSettings();
+    markLazy();
 }
 
-MTexture* MTextureAsset::getTexture() { return &texture; }
+MTexture* MTextureAsset::getTexture()
+{
+    ensureLoaded();
+    return &texture;
+}
+
+size_t MTextureAsset::getMemoryFootprint() const
+{
+    if (!isLoaded())
+        return 0;
+    const auto size = const_cast<MTexture&>(texture).getCoreTexture()->getSize();
+    double bytes = static_cast<double>(size.x) * size.y * 4.0;
+    if (compression == ETextureCompression::DXT1)      bytes /= 8.0;   // 0.5 B/px
+    else if (compression == ETextureCompression::DXT5) bytes /= 4.0;   // 1 B/px
+    if (needsMipmaps(filterMin))
+        bytes *= 4.0 / 3.0;
+    return static_cast<size_t>(bytes);
+}
+
+bool MTextureAsset::onLoad()
+{
+    return loadWithSettings();
+}
+
+void MTextureAsset::onUnload()
+{
+    // Destroys the GL texture. The MTexture object itself stays, so pointers
+    // to it remain valid and see an empty texture until the next load.
+    *texture.getCoreTexture() = sf::Texture();
+}
 
 bool MTextureAsset::requestReload()
 {
-    valid = loadWithSettings();
-    return valid;
+    // Not loaded yet: nothing to rebuild, the next use reads the new file
+    // with the current import settings.
+    if (getLoadState() == EAssetLoadState::Unloaded)
+        return true;
+    if (!isLazy() || getLoadState() == EAssetLoadState::Ready)
+    {
+        setLoadResult(loadWithSettings());
+        return valid;
+    }
+    // Failed before: try again from scratch.
+    markLazy();
+    return ensureLoaded();
 }
 
 // -- Core load path ------------------------------------------------------------

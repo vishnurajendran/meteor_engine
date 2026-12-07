@@ -62,6 +62,15 @@ private:
     SDynamicLightShaderContainer dynLightsData = {};
 
     void uploadDynamicLights();
+
+    // With no ambient / directional light in the scene, binds a buffer saying
+    // "disabled" at that light's binding point. Otherwise shaders read
+    // whatever was bound there last - after a material thumbnail render that
+    // is the thumbnail's studio light, which then lit the scene.
+    unsigned int disabledAmbientUBO     = 0;
+    unsigned int disabledDirectionalUBO = 0;
+    void bindDisabledAmbient();
+    void bindDisabledDirectional();
     void addLightToDynamicLights(MLightEntity* light);
     void removeLightFromDynamicLights(MLightEntity* light);
 };

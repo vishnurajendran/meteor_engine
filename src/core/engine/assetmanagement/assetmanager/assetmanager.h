@@ -56,6 +56,19 @@ public:
     SCRIPT_BIND_FUNC_STATIC()
     static std::vector<SString> getAssetPaths();
 
+    // -- Always-pack folders -----------------------------------------------------
+    // Project folders (e.g. "assets/resources/") that a published game always
+    // contains, whether or not a scene references them. Scripts can only look
+    // up assets by path at runtime if they live in one of these (or are
+    // referenced by a scene); the editor warns when a script looks up one that
+    // does not. Paths end with '/'.
+    void setAlwaysPackFolders(std::vector<SString> folders);
+    [[nodiscard]] const std::vector<SString>& getAlwaysPackFolders() const { return alwaysPackFolders; }
+    [[nodiscard]] bool isInAlwaysPackFolder(const SString& assetPath) const;
+
+    // Used by the script API statics; calls onScriptAssetLookup().
+    void internal_onScriptAssetLookup(const SString& reference, const TAssetHandle<MAsset>& handle);
+
     virtual void refresh();
     virtual void init() override { };
 
@@ -96,6 +109,23 @@ public:
     // pointers to the old one dangle. Returns the new asset, or nullptr.
     virtual MAsset* reimportAsset(const SString& path);
 
+    // -- Eviction ----------------------------------------------------------------
+    // Unloads lazy assets nobody is using: no TAssetHandle / TAssetRef holds
+    // them (asset_ref_count.h) and nothing has accessed them for at least
+    // `minIdleSeconds`. Coldest first. With `budgetBytes` > 0 it stops as soon
+    // as the loaded lazy assets fit in the budget. The MAsset objects stay;
+    // their next use loads them again. Returns how many were unloaded.
+    // Main thread, between frames (tick() calls it).
+    size_t evictUnusedAssets(float minIdleSeconds, size_t budgetBytes = 0);
+
+    // Bytes the loaded lazy assets take (MAsset::getMemoryFootprint).
+    [[nodiscard]] size_t getLoadedAssetMemory() const;
+
+    // Advances the holders' clock every frame and runs evictUnusedAssets()
+    // every MEngineSettings::assetEvictionInterval seconds. The applications
+    // call it at the start of the frame.
+    void tick(float deltaTime) override;
+
     // Every asset path this manager can provide. The editor lists what is
     // loaded (everything); the player lists the whole package, loaded or not.
     [[nodiscard]] virtual std::vector<SString> listAssetPaths() const;
@@ -110,6 +140,13 @@ public:
     static TMulticastDelegate<MAsset*>& onAssetReloaded();
 
 protected:
+    // Called by the script API statics (find, findById, findByReference,
+    // exists) - in practice only Lua calls them - with the requested
+    // reference and the asset it found (nullptr if none). Does not load the
+    // asset. The editor overrides it to warn about lookups that would fail
+    // in a published game.
+    virtual void onScriptAssetLookup(const SString& /*reference*/, MAsset* /*asset*/) {}
+
     // Default: createProjectSource({"assets/"}). The player will override
     // this to return the package source.
     virtual std::shared_ptr<IAssetSource> createDefaultSource();
@@ -121,6 +158,11 @@ protected:
 
     static MAssetManager* managerInstance;
     virtual bool loadAsset(SString path);
+
+    // Assets reloadAsset() must rebuild after `asset` reloads. Default: every
+    // deferred-load asset whose dependsOn() names it. The editor narrows the
+    // search with its reference map.
+    virtual void collectReloadDependents(MAsset* asset, std::vector<MAsset*>& out);
     virtual void addToDeferredLoadableAssetList(MAsset* asset);
 
     // Removes the asset from every map and list and deletes it. Does not touch
@@ -135,6 +177,8 @@ protected:
 
 private:
     std::function<void(float)>    refreshProgress;
+    float                         evictionTimer = 0.0f;
+    std::vector<SString>          alwaysPackFolders;
     mutable std::mutex            assetSourceMutex;   // asset loads on other threads (audio streaming) read it
     std::shared_ptr<IAssetSource> assetSource;
 };

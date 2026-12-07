@@ -39,6 +39,19 @@ MSkeletalMeshEntity::~MSkeletalMeshEntity()
     releaseSkinnedOutputs();
 }
 
+std::vector<SString> MSkeletalMeshEntity::getReferences() const
+{
+    std::vector<SString> references = MMeshEntityBase::getReferences();
+    for (const auto& source : animationSources)
+    {
+        if (!source.getAssetId().empty())
+            references.push_back(SString(ASSET_REF_GUID_PREFIX) + source.getAssetId());
+        else if (!source.getPath().empty())
+            references.push_back(source.getPath());
+    }
+    return references;
+}
+
 void MSkeletalMeshEntity::onExit()
 {
     MMeshEntityBase::onExit();

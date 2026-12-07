@@ -26,14 +26,9 @@ MAsset* MTextureAssetImporter::importAsset(SString path, const pugi::xml_documen
     //   </asset_id>
     auto settingsNode = metaData.child("asset_id").child("textureImport");
 
-    MTextureAsset* asset = settingsNode
+    // Lightweight: the image is not read here (see MTextureAsset::onLoad), so
+    // a broken file is reported on first use rather than at import.
+    return settingsNode
         ? mnew<MTextureAsset>(path, settingsNode)
         : mnew<MTextureAsset>(path);
-
-    if (!asset->isValid())
-    {
-        delete asset;
-        return nullptr;
-    }
-    return asset;
 }

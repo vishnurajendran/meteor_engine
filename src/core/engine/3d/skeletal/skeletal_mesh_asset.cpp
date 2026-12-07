@@ -11,7 +11,29 @@ MSkeletalMeshAsset::MSkeletalMeshAsset(const SString& assetPath, const SModelImp
     , importSettings(settings)
 {
     importSettings.importAs = EModelImportAs::SkeletalMesh;
-    load();
+    markLazy();   // the file is imported by onLoad() on first use
+}
+
+void MSkeletalMeshAsset::onUnload()
+{
+    clear();
+    skeleton           = SSkeleton();
+    boundsMin          = boundsMax = jointBoundsPadding = SVector3(0.0f);
+    generation         = nextAnimationDataId();   // anything cached against the old data is stale
+}
+
+bool MSkeletalMeshAsset::requestReload()
+{
+    if (getLoadState() == EAssetLoadState::Unloaded)
+        return true;
+    if (getLoadState() == EAssetLoadState::Failed)
+    {
+        markLazy();
+        return ensureLoaded();
+    }
+    load();               // keeps the old data on failure
+    setLoadResult(valid);
+    return valid;
 }
 
 MSkeletalMeshAsset::~MSkeletalMeshAsset()
@@ -58,8 +80,25 @@ void MSkeletalMeshAsset::load()
                              SString::fromInt((int)clips.size())));
 }
 
+size_t MSkeletalMeshAsset::getMemoryFootprint() const
+{
+    if (!isLoaded())
+        return 0;
+    size_t bytes = 0;
+    for (const auto* mesh : meshes)
+    {
+        if (!mesh) continue;
+        bytes += mesh->getVertices().size() * sizeof(SVertex)
+               + mesh->getInfluenceOffsets().size() * sizeof(uint32_t)
+               + mesh->getInfluences().size() * sizeof(SBoneInfluence)
+               + mesh->getIndices().size() * sizeof(unsigned int);
+    }
+    return bytes * 2;
+}
+
 std::vector<SString> MSkeletalMeshAsset::getClipNames() const
 {
+    ensureLoaded();
     std::vector<SString> names;
     names.reserve(clips.size());
     for (const auto* clip : clips)

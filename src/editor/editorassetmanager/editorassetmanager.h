@@ -7,6 +7,7 @@
 #ifndef EDITORASSETMANAGER_H
 #define EDITORASSETMANAGER_H
 
+#include <chrono>
 #include <memory>
 #include <queue>
 #include <set>
@@ -17,6 +18,7 @@
 #include "editor_asset_directory_node.h"
 #include "asset_watcher_thread.h"
 #include "thumbnail_renderer.h"
+#include "references/asset_reference_map.h"
 
 class IWritableAssetSource;
 class MDirectoryAssetSource;
@@ -45,6 +47,26 @@ public:
 
     [[nodiscard]] SAssetDirectoryNode* getAssetRootNode() const { return assetsTreeRoot; }
 
+    // -- References ------------------------------------------------------------
+    // Which asset uses which (see asset_reference_map.h). Kept up to date on
+    // refresh, file changes, saves, imports and deletes.
+    [[nodiscard]] const MAssetReferenceMap& getReferenceMap() const { return referenceMap; }
+
+    // Forgets the map and rescans every asset.
+    void rebuildReferenceMap();
+
+    // Rescans the assets whose files changed since the last scan (cheap: a
+    // stat per asset). For a "Refresh" in tools that read the map.
+    void syncReferenceMap();
+
+    // Rescans one asset now instead of waiting for the file watcher - for
+    // a file just written (the publisher saves the open scene, then plans).
+    void refreshReferences(const SString& path);
+
+    // Asset paths scripts looked up this session that are outside the
+    // always-pack folders (see onScriptAssetLookup).
+    [[nodiscard]] const std::set<SString>& getScriptLookupWarnings() const { return scriptLookupWarned; }
+
     // -- Asset ping -- "focus in browser" --------------------------------------
     void    pingAsset(const SString& assetId) { pendingPingAssetId = assetId; }
     SString consumePendingPing()              { SString id = pendingPingAssetId; pendingPingAssetId.clear(); return id; }
@@ -60,6 +82,7 @@ public:
     {
         if (!asset) return;
         thumbnailCache.evict(asset->getAssetId());
+        thumbnailRenderer.forgetFailure(asset->getAssetId());
         requestThumbnail(asset);
     }
 
@@ -136,6 +159,16 @@ public:
 protected:
     bool unregisterAsset(const SString& path) override;
 
+    // Narrows the dependents to the assets the reference map says use it, then
+    // confirms each with dependsOn(), so a reload rebuilds exactly what it did
+    // before without checking every deferred asset.
+    void collectReloadDependents(MAsset* asset, std::vector<MAsset*>& out) override;
+
+    // Warns (once per path) when a script looks up an asset by path that a
+    // published game would not contain: it is outside the always-pack
+    // folders, so it only ships if a scene happens to reference it.
+    void onScriptAssetLookup(const SString& reference, MAsset* asset) override;
+
 private:
     // Writable view of the active source. nullptr if the active source is
     // read-only (should not happen in the editor).
@@ -170,6 +203,10 @@ private:
     SString                pendingPingAssetId;
 
     std::set<SString>      directoryPaths;
+    std::set<SString>      scriptLookupWarned;   // paths already warned about (onScriptAssetLookup)
+
+    MAssetReferenceMap     referenceMap;
+    std::chrono::steady_clock::time_point referenceMapLastSave{};   // throttles saveIfDirty()
 
     MAssetTemplateRegistry templateRegistry;
     bool                   templatesRegistered = false;

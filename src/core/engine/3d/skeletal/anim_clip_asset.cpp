@@ -9,7 +9,28 @@ MAnimClipAsset::MAnimClipAsset(const SString& assetPath, const SModelImportSetti
     , importSettings(settings)
 {
     importSettings.importAs = EModelImportAs::AnimationOnly;
-    load();
+    markLazy();   // the file is imported by onLoad() on first use
+}
+
+void MAnimClipAsset::onUnload()
+{
+    for (auto* clip : clips) delete clip;
+    clips.clear();
+    generation = nextAnimationDataId();   // clip tables built from the old clips are stale
+}
+
+bool MAnimClipAsset::requestReload()
+{
+    if (getLoadState() == EAssetLoadState::Unloaded)
+        return true;
+    if (getLoadState() == EAssetLoadState::Failed)
+    {
+        markLazy();
+        return ensureLoaded();
+    }
+    load();               // keeps the old clips on failure
+    setLoadResult(valid);
+    return valid;
 }
 
 MAnimClipAsset::~MAnimClipAsset()
@@ -37,6 +58,7 @@ void MAnimClipAsset::load()
 
 std::vector<SString> MAnimClipAsset::getClipNames() const
 {
+    ensureLoaded();
     std::vector<SString> names;
     names.reserve(clips.size());
     for (const auto* clip : clips)

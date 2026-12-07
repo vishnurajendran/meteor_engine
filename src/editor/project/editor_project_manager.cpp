@@ -206,6 +206,7 @@ void MEditorProjectManager::ensureEditorLayout() const
 void MEditorProjectManager::applyToAssetManager(MEditorAssetManager& assetManager) const
 {
     assetManager.setAssetSource(MAssetManager::createProjectSource(descriptor.assetFolders));
+    assetManager.setAlwaysPackFolders(descriptor.alwaysPackFolders);
 
     auto& templates = assetManager.getTemplateRegistry();
     templates.setGlobalToken("__PROJECT_NAME__", descriptor.name);

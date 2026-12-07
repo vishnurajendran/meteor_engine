@@ -13,6 +13,7 @@
 #include "core/utils/meteor_paths.h"
 #include "core/utils/guid.h"
 #include "core/engine/subsystem/subsystem_registry.h"
+#include "core/engine/engine_statics.h"
 #include "pugixml.hpp"
 
 // ---------------------------------------------------------------------------
@@ -25,29 +26,78 @@ namespace
     {
         return MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>();
     }
+
+    // Reports a script lookup to the manager without loading the asset.
+    TAssetHandle<MAsset> reportScriptLookup(IAssetManagerSubsystem* manager, const SString& reference,
+                                            const TAssetHandle<MAsset>& handle)
+    {
+        if (auto* assetManager = dynamic_cast<MAssetManager*>(manager))
+            assetManager->internal_onScriptAssetLookup(reference, handle);
+        return handle;
+    }
 }
+
+void MAssetManager::internal_onScriptAssetLookup(const SString& reference, const TAssetHandle<MAsset>& handle)
+{
+    onScriptAssetLookup(reference, handle.isNull() ? nullptr : peekAssetById(handle.getAssetId()));
+}
+
+// The handles below load nothing; the asset loads when the script first uses
+// the handle (see IAssetManagerSubsystem).
 
 TAssetHandle<MAsset> MAssetManager::find(const SString& path)
 {
     auto* manager = activeAssetManager();
-    return manager ? manager->getAsset<MAsset>(path) : TAssetHandle<MAsset>();
+    if (!manager) return {};
+    return reportScriptLookup(manager, path, manager->getAsset<MAsset>(path));
 }
 
 TAssetHandle<MAsset> MAssetManager::findById(const SString& assetId)
 {
     auto* manager = activeAssetManager();
-    return manager ? manager->getAssetById<MAsset>(assetId) : TAssetHandle<MAsset>();
+    if (!manager) return {};
+    return reportScriptLookup(manager, SString(ASSET_REF_GUID_PREFIX) + assetId, manager->getAssetById<MAsset>(assetId));
 }
 
 TAssetHandle<MAsset> MAssetManager::findByReference(const SString& reference)
 {
     auto* manager = activeAssetManager();
-    return manager ? manager->getAssetFromReference<MAsset>(reference) : TAssetHandle<MAsset>();
+    if (!manager) return {};
+    return reportScriptLookup(manager, reference, manager->getAssetFromReference<MAsset>(reference));
 }
 
+// True if an asset is registered at the path. Does not load it, so an asset
+// whose file turns out to be broken still "exists".
 bool MAssetManager::exists(const SString& path)
 {
-    return find(path).isValid();
+    return !find(path).isNull();
+}
+
+// ---------------------------------------------------------------------------
+// Always-pack folders
+// ---------------------------------------------------------------------------
+
+void MAssetManager::setAlwaysPackFolders(std::vector<SString> folders)
+{
+    for (auto& folder : folders)
+    {
+        folder = MAssetPath::normalize(folder);
+        if (!folder.empty() && folder.str().back() != '/')
+            folder += "/";
+    }
+    alwaysPackFolders = std::move(folders);
+}
+
+bool MAssetManager::isInAlwaysPackFolder(const SString& assetPath) const
+{
+    const std::string& p = assetPath.str();
+    for (const auto& folder : alwaysPackFolders)
+    {
+        const std::string& f = folder.str();
+        if (!f.empty() && p.size() > f.size() && p.compare(0, f.size(), f) == 0)
+            return true;
+    }
+    return false;
 }
 
 std::vector<SString> MAssetManager::getAssetPaths()
@@ -278,20 +328,107 @@ bool MAssetManager::reloadAsset(MAsset* asset)
 
     const bool ok = asset->requestReload();
 
-    const SString& reloadedPath = asset->getPath();
-    for (auto* dependent : defferedLoadableAssetList)
+    std::vector<MAsset*> dependents;
+    collectReloadDependents(asset, dependents);
+    for (auto* dependent : dependents)
     {
-        if (!dependent || dependent == asset)
-            continue;
-        if (!dependent->dependsOn(reloadedPath))
-            continue;
-
         MLOG(STR("AssetManager:: Rebuilding dependent ") + dependent->getPath());
         dependent->deferredAssetLoad(true);
     }
 
     onAssetReloaded().broadcast(asset);
     return ok;
+}
+
+void MAssetManager::collectReloadDependents(MAsset* asset, std::vector<MAsset*>& out)
+{
+    const SString& reloadedPath = asset->getPath();
+    for (auto* dependent : defferedLoadableAssetList)
+        if (dependent && dependent != asset && dependent->dependsOn(reloadedPath))
+            out.push_back(dependent);
+}
+
+// ---------------------------------------------------------------------------
+// Eviction
+// ---------------------------------------------------------------------------
+
+void MAssetManager::tick(const float deltaTime)
+{
+    MAssetRefRegistry::advanceClock();
+
+    const auto* settings = MEngineStatics::getEngineSettings();
+    if (!settings || !settings->assetEvictionEnabled.get())
+        return;
+
+    evictionTimer += deltaTime;
+    if (evictionTimer < std::max(1.0f, settings->assetEvictionInterval.get()))
+        return;
+    evictionTimer = 0.0f;
+
+    const int budgetMB = std::max(0, settings->assetMemoryBudgetMB.get());
+    evictUnusedAssets(std::max(0.0f, settings->assetEvictionIdleTime.get()),
+                      static_cast<size_t>(budgetMB) * 1024u * 1024u);
+}
+
+size_t MAssetManager::getLoadedAssetMemory() const
+{
+    size_t total = 0;
+    for (const auto& [path, asset] : assetMap)
+        if (asset && asset->isLazy() && asset->isLoaded())
+            total += asset->getMemoryFootprint();
+    return total;
+}
+
+size_t MAssetManager::evictUnusedAssets(const float minIdleSeconds, const size_t budgetBytes)
+{
+    const int64_t now     = MAssetRefRegistry::now();
+    const int64_t minIdle = static_cast<int64_t>(minIdleSeconds * 1000.0f);
+
+    struct SCandidate { MAsset* asset; int64_t lastUsed; size_t bytes; };
+    std::vector<SCandidate> candidates;
+    size_t loadedBytes = 0;
+
+    for (const auto& [path, asset] : assetMap)
+    {
+        // Only lazy assets can come back on their own; eager ones would stay empty.
+        if (!asset || !asset->isLazy() || !asset->isLoaded())
+            continue;
+        const size_t bytes = asset->getMemoryFootprint();
+        loadedBytes += bytes;
+
+        const SAssetRefRecord* record = asset->internal_getRefRecord();
+        if (!record || record->holders.load(std::memory_order_acquire) > 0)
+            continue;   // held by a handle or an asset reference
+        const int64_t lastUsed = record->lastUsedMs.load(std::memory_order_relaxed);
+        if (now - lastUsed < minIdle)
+            continue;   // used recently
+        candidates.push_back({ asset, lastUsed, bytes });
+    }
+
+    if (budgetBytes > 0 && loadedBytes <= budgetBytes)
+        return 0;
+
+    // Coldest first, so a budget keeps the most recently used.
+    std::sort(candidates.begin(), candidates.end(),
+              [](const SCandidate& a, const SCandidate& b) { return a.lastUsed < b.lastUsed; });
+
+    size_t evicted = 0, freedBytes = 0;
+    for (const auto& candidate : candidates)
+    {
+        if (budgetBytes > 0 && loadedBytes - freedBytes <= budgetBytes)
+            break;
+        candidate.asset->unload();
+        freedBytes += candidate.bytes;
+        ++evicted;
+        MVERBOSE(STR("AssetManager:: evicted ") + candidate.asset->getPath());
+    }
+
+    if (evicted > 0)
+        MLOG(SString::format("AssetManager:: evicted {0} unused assets ({1} MB), {2} MB still loaded",
+                             SString::fromInt(static_cast<int>(evicted)),
+                             SString::fromInt(static_cast<int>(freedBytes / (1024 * 1024))),
+                             SString::fromInt(static_cast<int>((loadedBytes - freedBytes) / (1024 * 1024)))));
+    return evicted;
 }
 
 TMulticastDelegate<MAsset*>& MAssetManager::onAssetLoaded()

@@ -108,6 +108,11 @@ void MPlayerApplication::run() {
     if (sceneManagerRef)
         sceneManagerRef->processPendingLoad();
 
+    // Asset eviction: unloads unused lazy assets every few seconds. Here,
+    // between frames, so nothing is mid-way through using one.
+    if (auto* assets = dynamic_cast<MAssetManager*>(MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>()))
+        assets->tick(deltaTime);
+
     // Cursor lock first, so the poll below latches the locked position.
     if (uiViewportHost)
         uiViewportHost->update();
@@ -211,6 +216,7 @@ void MPlayerApplication::cleanup() {
     // The UI's viewport outlives the window (the subsystem goes later):
     // detach it from the window before the window goes.
     windowEventSubscription.invalidate();
+    windowResizedSubscription.invalidate();
     if (uiViewport)
         uiViewport->setHost(nullptr);
     uiViewport = nullptr;
@@ -279,6 +285,11 @@ void MPlayerApplication::initialise() {
     if(!window->isOpen())
         MERROR(STR("Failed to open window"));
 
+    // The game renders at the player's resolution setting whatever the
+    // window's size: resizing the window, or a fullscreen desktop mode, only
+    // scales the picture (black bars keep the aspect).
+    window->setRenderResolution(SVector2(winX, winY));
+
     registerSubsystems(package);
 
     MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>()->refresh();
@@ -288,6 +299,7 @@ void MPlayerApplication::initialise() {
     pipelineManager->getPipeline()->addStage<MUIRenderStage>();   // game UI, last
     createUIViewport();
     subscribeMouseInput();
+    subscribeWindowResize();
 
     loadStartupScene(package.get());
 
@@ -303,11 +315,34 @@ void MPlayerApplication::createUIViewport()
     uiViewportHost = std::make_unique<MWindowViewportHost>(window.get());
     uiViewport     = ui->createViewport(uiViewportHost.get());
 
-    // Window events reach the UI as they are polled (start of the frame).
+    // Window events reach the UI as they are polled (start of the frame),
+    // mapped from window pixels to the game's render pixels.
     windowEventSubscription = window->onEvent.add([this](const sf::Event& event)
     {
-        if (uiViewport)
-            uiViewport->processWindowEvent(event);
+        if (!uiViewport || !window)
+            return;
+        SVector2 origin, scale;
+        window->getWindowToRenderMapping(origin, scale);
+        uiViewport->processWindowEvent(event, origin, scale);
+    });
+}
+
+void MPlayerApplication::subscribeWindowResize()
+{
+    if (!window)
+        return;
+
+    // With a fixed render resolution (the normal case) a resize only changes
+    // how the frame is scaled into the window: nothing to do here. Without
+    // one, the pipeline sizes its buffers (G-buffer, scene, post-process)
+    // only when its render target is set, so re-set it at the new size.
+    windowResizedSubscription = window->onResized.add([this](const SVector2& size)
+    {
+        // Minimising reports 0x0 - keep the old buffers until it comes back.
+        if (size.x < 1.0f || size.y < 1.0f)
+            return;
+        if (pipelineManager && window && !window->hasFixedRenderResolution())
+            pipelineManager->setRenderTarget(window->getRenderBuffer());
     });
 }
 
@@ -316,15 +351,16 @@ void MPlayerApplication::subscribeMouseInput()
     if (!window)
         return;
 
-    // The game viewport is the whole window, so window pixels are viewport
-    // pixels. Latched by input->poll() in run(), after the events.
-    mouseInputSubscription = window->onEvent.add([](const sf::Event& event)
+    // Mouse positions in the game's render pixels (the window scales the frame
+    // to fit, so window pixels differ). Latched by input->poll() in run(),
+    // after the events.
+    mouseInputSubscription = window->onEvent.add([this](const sf::Event& event)
     {
         auto* input = MEngineSubsystemRegistry::getSubsystem<IInputSubsystem>();
-        if (!input)
+        if (!input || !window)
             return;
 
-        auto toViewport = [](sf::Vector2i p) { return SVector2(static_cast<float>(p.x), static_cast<float>(p.y)); };
+        auto toViewport = [this](sf::Vector2i p) { return window->windowToRender(p); };
 
         if (const auto* moved = event.getIf<sf::Event::MouseMoved>())
             input->onMouseMoved(toViewport(moved->position));

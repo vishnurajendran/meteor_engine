@@ -1,6 +1,10 @@
 // RegistryEmitter.cs
 // Generates binding_registry.generated.h.
 // Registration order: enums first, then classes (topologically sorted).
+//
+// The registry only declares each type's <Type>_register(lua); the definitions
+// live in the binding shard .cpp files (ShardEmitter.cs), so including this
+// header costs nothing beyond sol2 itself.
 
 using System;
 using System.Collections.Generic;
@@ -31,29 +35,28 @@ public static class RegistryEmitter
         sb.AppendLine("#include <sol/sol.hpp>");
         sb.AppendLine();
 
-        // Include enum bindings
-        foreach (var e in boundEnums)
-            sb.AppendLine($"#include \"{e.Name}.binding.h\"");
-
-        // Include class bindings
-        foreach (var cls in sortedClasses)
-            sb.AppendLine($"#include \"{cls.Name}.binding.h\"");
-
-        sb.AppendLine();
         sb.AppendLine("namespace MeteorBindings {");
+        sb.AppendLine();
+
+        // Defined in the binding shards (binding_shard_<n>.generated.cpp).
+        foreach (var e in boundEnums)
+            sb.AppendLine($"void {ShardEmitter.RegisterFunctionName(e.Name)}(sol::state& lua);");
+        foreach (var cls in sortedClasses)
+            sb.AppendLine($"void {ShardEmitter.RegisterFunctionName(cls.Name)}(sol::state& lua);");
+
         sb.AppendLine();
         sb.AppendLine("static void registerAllBindings(sol::state& lua) {");
 
         // Register enums first (classes may use them as param/field types)
         foreach (var e in boundEnums)
-            sb.AppendLine($"    {e.Name}_registerBinding(lua);");
+            sb.AppendLine($"    {ShardEmitter.RegisterFunctionName(e.Name)}(lua);");
 
         if (boundEnums.Count > 0 && sortedClasses.Count > 0)
             sb.AppendLine();
 
         // Register classes in dependency order
         foreach (var cls in sortedClasses)
-            sb.AppendLine($"    {cls.Name}_registerBinding(lua);");
+            sb.AppendLine($"    {ShardEmitter.RegisterFunctionName(cls.Name)}(lua);");
 
         sb.AppendLine("}");
         sb.AppendLine();
@@ -62,8 +65,8 @@ public static class RegistryEmitter
         sb.AppendLine("#endif // METEOR_BINDING_REGISTRY_GENERATED_H");
 
         var filePath = Path.Combine(outputDir, "binding_registry.generated.h");
-        File.WriteAllText(filePath, sb.ToString());
-        Console.WriteLine($"  Generated: binding_registry.generated.h");
+        var written = GeneratedFiles.WriteIfChanged(filePath, sb.ToString());
+        Console.WriteLine($"  Generated: binding_registry.generated.h" + (written ? "" : " (unchanged)"));
     }
 
     private static List<BoundClass> TopologicalSort(List<BoundClass> classes)

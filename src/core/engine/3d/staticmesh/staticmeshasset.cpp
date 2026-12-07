@@ -18,13 +18,15 @@
 #include "core/utils/logger.h"
 #include "core/memory/mnew.h"
 
+// Lightweight load: import settings only. The file is imported by onLoad()
+// on first use; the scale and pivot are baked into the vertices then.
 MStaticMeshAsset::MStaticMeshAsset(const SString& path) : MAsset(path) {
-    loadMesh();
+    markLazy();
 }
 
 MStaticMeshAsset::MStaticMeshAsset(const SString& path, const pugi::xml_node& importSettings) : MAsset(path) {
-    loadImportSettings(importSettings);   // before loading: the scale is baked into the vertices
-    loadMesh();
+    loadImportSettings(importSettings);
+    markLazy();
 }
 
 MStaticMeshAsset::~MStaticMeshAsset() {
@@ -32,6 +34,26 @@ MStaticMeshAsset::~MStaticMeshAsset() {
         delete mesh;
     }
 
+}
+
+void MStaticMeshAsset::onUnload() {
+    for (auto mesh : meshes)
+        delete mesh;
+    meshes.clear();
+    sourceBoundsMin = sourceBoundsMax = SVector3(0.0f);
+}
+
+bool MStaticMeshAsset::requestReload() {
+    // Not loaded yet: the next use imports the new file.
+    if (getLoadState() == EAssetLoadState::Unloaded)
+        return true;
+    if (getLoadState() == EAssetLoadState::Failed) {
+        markLazy();
+        return ensureLoaded();
+    }
+    loadMesh();          // keeps the old meshes on failure
+    setLoadResult(valid);
+    return valid;
 }
 
 MStaticMesh* MStaticMeshAsset::processMesh(aiMesh *mesh, const SVector3& origin, float scale) {
@@ -176,6 +198,17 @@ bool MStaticMeshAsset::saveImportSettings() {
     return true;
 }
 
+size_t MStaticMeshAsset::getMemoryFootprint() const {
+    if (!isLoaded())
+        return 0;
+    size_t bytes = 0;
+    for (const auto* mesh : meshes)
+        if (mesh)
+            bytes += mesh->getVertices().size() * sizeof(SVertex) + mesh->getIndices().size() * sizeof(unsigned int);
+    return bytes * 2;
+}
+
 std::vector<MStaticMesh *> MStaticMeshAsset::getMeshes() const {
+    ensureLoaded();
     return meshes;
 }

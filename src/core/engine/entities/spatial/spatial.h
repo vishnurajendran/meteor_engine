@@ -6,6 +6,7 @@
 #ifndef SPATIAL_H
 #define SPATIAL_H
 
+#include <type_traits>
 #include <vector>
 #include "core/engine/assetmanagement/asset/field_asset_ref_types.h"
 #include "core/engine/composition/composition_asset.h"
@@ -36,8 +37,13 @@ private:
 public:
     static MSpatialEntity* createInstance(const SString& name = {});
 
-    template <typename T>
-    static T* createInstance(const SString& name, MScene* ownerScene = nullptr)
+    // Scene defaults to MScene and is never passed (type_identity_t keeps it
+    // from being deduced, so a plain nullptr still works). It makes the
+    // ownerScene calls below depend on a template parameter: scene.h and
+    // spatial.h include each other, and when scene.h comes first MScene is
+    // still incomplete here.
+    template <typename T, typename Scene = MScene>
+    static T* createInstance(const SString& name, std::type_identity_t<Scene>* ownerScene = nullptr)
     {
         static_assert(std::is_base_of<MSpatialEntity, T>::value, "T must derive from MSpatialEntity");
         T* entity = mnew<T>();

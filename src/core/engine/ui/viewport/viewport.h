@@ -104,8 +104,14 @@ public:
     void destroyContext();
     [[nodiscard]] Rml::Context* getContext() const { return context; }
 
-    // Pixel size. Resizes the context when it changes.
+    // Pixel size. Resizes the context when it changes, and re-applies the UI
+    // scale (every call, so edits to the project's UI settings show live).
     void setSize(int width, int height);
+
+    // The dp-to-pixel ratio for a viewport of this size, from the project's
+    // UI settings (reference resolution and scale mode).
+    [[nodiscard]] static float computeDpRatio(int width, int height);
+    [[nodiscard]] float getDpRatio() const { return dpRatio; }
 
     // Set when input or a script changed the UI after the frame's update, so
     // the renderer updates the context once more before drawing.
@@ -164,6 +170,10 @@ private:
     int  width  = 1;
     int  height = 1;
     bool needsUpdate = false;
+    float dpRatio = 1.0f;   // what the context has; RmlUi's default is 1
+
+    // Sets the context's density-independent pixel ratio if it changed.
+    void applyScale();
 
     void applyCursorToHost() const;
 

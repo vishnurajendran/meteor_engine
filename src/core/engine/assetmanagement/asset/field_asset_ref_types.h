@@ -28,9 +28,10 @@
 #include "data/field.h"
 #include "core/engine/assetmanagement/asset/asset_ref_handle.h"
 #include "pugixml.hpp"
+#include "core/engine/assetmanagement/asset/asset_reference_field.h"
 
 template <typename T>
-struct Field<TAssetRef<T>> : public FieldBase
+struct Field<TAssetRef<T>> : public FieldBase, public IAssetReferenceField
 {
     TAssetRef<T> rawValue;
 
@@ -40,6 +41,14 @@ struct Field<TAssetRef<T>> : public FieldBase
 
     const TAssetRef<T>& get() const { return rawValue; }
     TAssetRef<T>&       get()       { return rawValue; }
+
+    // IAssetReferenceField
+    [[nodiscard]] SString getAssetReference() const override
+    {
+        if (!rawValue.getAssetId().empty())
+            return SString(ASSET_REF_GUID_PREFIX) + rawValue.getAssetId();
+        return rawValue.getPath();
+    }
 
     // kinda hacky but f*ck it
     TAssetHandle<T> getHandle() const

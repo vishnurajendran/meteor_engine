@@ -6,6 +6,7 @@
 #ifndef METEOR_ENGINE_APPLICATION_H
 #define METEOR_ENGINE_APPLICATION_H
 #include <chrono>
+#include <cstdint>
 
 #include "core/default_settings_paths.h"
 #include "core/engine/scene/scenemanager.h"
@@ -57,6 +58,12 @@ public:
     SCRIPT_BIND_FUNC_STATIC()
     static MApplication* getAppInstance() { return appInst; };
 
+    // This frame's delta time (seconds, see startFrame) and its number,
+    // counting up from 1. Read by systems that run once per frame but may be
+    // called several times in one (MShaderGlobals).
+    [[nodiscard]] float    getDeltaTime() const  { return deltaTime; }
+    [[nodiscard]] uint64_t getFrameIndex() const { return frameIndex; }
+
 private:
     std::chrono::steady_clock::time_point lastFrameStart;
     bool hasLastFrame = false;
@@ -73,7 +80,8 @@ protected:
     static constexpr float MAX_DELTA_TIME = 0.25f;
 
 protected:
-    float deltaTime = 0.0f;   // seconds
+    float    deltaTime  = 0.0f;   // seconds
+    uint64_t frameIndex = 0;      // incremented by startFrame()
     static MApplication* appInst;
 };
 #endif //METEOR_ENGINE_APPLICATION_H

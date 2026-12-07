@@ -9,6 +9,16 @@
 // Rendered directly into a private 128x128 SFrameBuffer using the built-in
 // 3-point Lambert shader.  No pipeline involvement.
 //
+// -- Texture thumbnails --
+// Decoded on the CPU straight from the image file and box-filtered down to
+// THUMBNAIL_SIZE. The texture asset is never loaded, so browsing a folder of
+// large textures does not upload them to the GPU.
+//
+// -- Lazy assets --
+// Each tick runs in an MAssetTransientLoadScope: a mesh, or the textures a
+// material preview draws with, that only loaded to render the thumbnail are
+// unloaded again straight after.
+//
 // -- Material thumbnails --
 // Rendered through a dedicated MRenderPipeline with opaque + lighting
 // stages, then composited (BUFFER_OPAQUE x BUFFER_LIGHTS) into the
@@ -19,6 +29,7 @@
 #define THUMBNAIL_RENDERER_H
 
 #include <queue>
+#include <set>
 #include <vector>
 
 #include <glm/mat4x4.hpp>
@@ -33,6 +44,7 @@
 class MStaticMeshAsset;
 class MSkeletalMeshAsset;
 class MMaterialAsset;
+class MTextureAsset;
 class SHeadlessRenderBuffer;
 
 class MThumbnailRenderer
@@ -50,6 +62,10 @@ public:
     bool tick(MThumbnailCache& cache);
     void clearQueue();
 
+    // Allows another attempt for an asset whose thumbnail could not be made
+    // (see failedAssetIds). Call when the asset changes.
+    void forgetFailure(const SString& assetId) { failedAssetIds.erase(assetId); }
+
     bool isInitialised() const { return initialised; }
 
     static void deleteFromDisk(const SString& assetId);
@@ -64,6 +80,7 @@ private:
     sf::Texture* renderMeshThumbnail    (MStaticMeshAsset* asset);
     sf::Texture* renderSkeletalMeshThumbnail(MSkeletalMeshAsset* asset);
     sf::Texture* renderMaterialThumbnail(MMaterialAsset*   asset);
+    sf::Texture* renderTextureThumbnail (MTextureAsset*    asset);
 
     // Composites BUFFER_OPAQUE x BUFFER_LIGHTS into the thumbnail FBO.
     void compositeThumbnail();
@@ -119,6 +136,11 @@ private:
     SHeadlessRenderBuffer* headlessRenderBuffer = nullptr;
 
     std::queue<SAssetThumbnailRequest> requestQueue;
+
+    // Assets that produced no thumbnail (broken file, empty mesh). The browser
+    // requests a thumbnail every frame it shows an asset without one; without
+    // this, a lazy asset would be loaded and unloaded again every frame.
+    std::set<SString> failedAssetIds;
 };
 
 #endif // THUMBNAIL_RENDERER_H

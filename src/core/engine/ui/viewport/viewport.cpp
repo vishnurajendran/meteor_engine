@@ -9,6 +9,7 @@
 #include <RmlUi/Core.h>
 
 #include "SFML/Window/Event.hpp"
+#include "core/engine/engine_statics.h"
 #include "core/engine/subsystem/subsystem_registry.h"
 #include "core/engine/ui/rml/rml_input.h"
 #include "core/engine/ui/viewport/viewport_subsystem.h"
@@ -87,6 +88,8 @@ bool MViewport::ensureContext(Rml::RenderInterface* renderInterface)
         MERROR("MViewport: could not create the RmlUi context " + contextName);
         return false;
     }
+    dpRatio = 1.0f;   // a new context starts at 1
+    applyScale();
     return true;
 }
 
@@ -96,22 +99,58 @@ void MViewport::destroyContext()
         return;
     Rml::RemoveContext(contextName.str());
     context = nullptr;
+    dpRatio = 1.0f;
 }
 
 void MViewport::setSize(int newWidth, int newHeight)
 {
     newWidth  = std::max(1, newWidth);
     newHeight = std::max(1, newHeight);
-    if (newWidth == width && newHeight == height)
-        return;
-
-    width  = newWidth;
-    height = newHeight;
-    if (context)
+    if (newWidth != width || newHeight != height)
     {
-        context->SetDimensions(Rml::Vector2i(width, height));
-        markNeedsUpdate();
+        width  = newWidth;
+        height = newHeight;
+        if (context)
+        {
+            context->SetDimensions(Rml::Vector2i(width, height));
+            markNeedsUpdate();
+        }
     }
+    applyScale();
+}
+
+float MViewport::computeDpRatio(int width, int height)
+{
+    const MEngineSettings* settings = MEngineStatics::getEngineSettings();
+    if (!settings)
+        return 1.0f;
+
+    const float ratioX = static_cast<float>(std::max(1, width))  / static_cast<float>(std::max(1, settings->uiReferenceWidth.get()));
+    const float ratioY = static_cast<float>(std::max(1, height)) / static_cast<float>(std::max(1, settings->uiReferenceHeight.get()));
+
+    float ratio = 1.0f;
+    switch (settings->uiScaleMode.get())
+    {
+        case EUIScaleMode::MatchWidth:  ratio = ratioX; break;
+        case EUIScaleMode::MatchHeight: ratio = ratioY; break;
+        case EUIScaleMode::Shrink:      ratio = std::min(ratioX, ratioY); break;
+        case EUIScaleMode::Expand:      ratio = std::max(ratioX, ratioY); break;
+        case EUIScaleMode::ConstantPixelSize:
+        default:                        ratio = 1.0f; break;
+    }
+    return std::max(ratio, 0.01f);
+}
+
+void MViewport::applyScale()
+{
+    if (!context)
+        return;
+    const float ratio = computeDpRatio(width, height);
+    if (ratio == dpRatio)
+        return;
+    dpRatio = ratio;
+    context->SetDensityIndependentPixelRatio(ratio);
+    markNeedsUpdate();
 }
 
 // -- Input ------------------------------------------------------------------------------

@@ -10,6 +10,9 @@
 
 #include "editorassetmanager.h"
 
+#include "core/engine/data/data_assets/table_data_asset.h"
+#include "editor/editorwindows/tableeditor/table_editor_window.h"
+
 #include <queue>
 
 #include "builtin_asset_templates.h"
@@ -80,6 +83,10 @@ void MEditorAssetManager::refresh()
 
     MAssetManager::refresh();
 
+    // Rescans only assets whose file changed since the saved map was written.
+    referenceMap.sync(source(), assetMap);
+    referenceMap.saveIfDirty();
+
     scanDirectories();
 
     buildAssetTree();
@@ -102,6 +109,8 @@ void MEditorAssetManager::refresh()
 
 void MEditorAssetManager::cleanup()
 {
+    referenceMap.saveIfDirty();
+
     // Assets are about to be deleted; make sure nothing on the watcher thread
     // is mid-scan and no events referring to them are handled afterwards.
     watcherThread.stop();
@@ -117,7 +126,52 @@ int MEditorAssetManager::tickHotReload()
 
     // Thumbnail generation -- one per frame.
     thumbnailRenderer.tick(thumbnailCache);
+
+    // Edits arrive in bursts (a save, a reimport); write the map at most
+    // every couple of seconds.
+    const auto now = std::chrono::steady_clock::now();
+    if (now - referenceMapLastSave >= std::chrono::seconds(2))
+    {
+        referenceMapLastSave = now;
+        referenceMap.saveIfDirty();
+    }
     return 0;
+}
+
+void MEditorAssetManager::refreshReferences(const SString& rawPath)
+{
+    const SString path = MAssetPath::normalize(rawPath);
+    if (const MAsset* asset = peekAsset(path))
+        referenceMap.updateAsset(source(), asset->getAssetId(), path);
+}
+
+void MEditorAssetManager::syncReferenceMap()
+{
+    referenceMap.sync(source(), assetMap);
+}
+
+void MEditorAssetManager::rebuildReferenceMap()
+{
+    referenceMap.clear();
+    referenceMap.sync(source(), assetMap);
+    referenceMap.saveIfDirty();
+}
+
+void MEditorAssetManager::collectReloadDependents(MAsset* asset, std::vector<MAsset*>& out)
+{
+    if (!asset || !referenceMap.isIndexed(asset->getAssetId()))
+    {
+        MAssetManager::collectReloadDependents(asset, out);   // map doesn't know it yet
+        return;
+    }
+
+    const SString& reloadedPath = asset->getPath();
+    for (const auto& userId : referenceMap.getUsedBy(asset->getAssetId()))
+    {
+        MAsset* user = peekAssetById(userId);
+        if (user && user != asset && user->hasDeferredLoad() && user->dependsOn(reloadedPath))
+            out.push_back(user);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -144,6 +198,7 @@ bool MEditorAssetManager::onFileAdded(const SString& rawPath, bool rebuildTree)
     }
 
     MLOG(STR("EditorAssetManager:: Loaded ") + path);
+    referenceMap.updateAsset(source(), assetMap[path]->getAssetId(), path);
     watcherThread.watchPath(path);
     watcherThread.addKnownPath(path);
 
@@ -181,6 +236,32 @@ MAsset* MEditorAssetManager::reimportAsset(const SString& rawPath)
     return asset;
 }
 
+void MEditorAssetManager::onScriptAssetLookup(const SString& reference, MAsset* asset)
+{
+    if (!asset)
+        return;   // missing in the editor too - the script sees a null handle either way
+
+    const SString& path = asset->getPath();
+    // Engine assets ship with the engine, not through the project's packing.
+    if (path.str().rfind(ENGINE_ASSET_ROUTE, 0) == 0 || isInAlwaysPackFolder(path))
+        return;
+    if (!scriptLookupWarned.insert(path).second)
+        return;
+
+    SString folders;
+    for (const auto& folder : getAlwaysPackFolders())
+        folders += (folders.empty() ? "" : ", ") + folder;
+    if (folders.empty())
+        folders = "none set";
+
+    MWARN(SString::format(
+        "Script lookup MAssetManager.find(\"{0}\") works in the editor, but {1} is outside the always-pack "
+        "folders ({2}). A published game contains it only if a packed file names it in full - a script with the "
+        "path written out does - so a path built at runtime returns null in the build. To be safe, move it into "
+        "an always-pack folder.",
+        reference, path, folders));
+}
+
 bool MEditorAssetManager::unregisterAsset(const SString& path)
 {
     watcherThread.unwatchPath(path);
@@ -190,6 +271,7 @@ bool MEditorAssetManager::unregisterAsset(const SString& path)
     if (it != assetMap.end() && it->second)
     {
         thumbnailCache.evict(it->second->getAssetId());
+        referenceMap.removeAsset(it->second->getAssetId());
 
         // The base class deletes the asset. If the inspector is showing it,
         // drop the selection first or the inspector draws freed memory next
@@ -229,7 +311,11 @@ void MEditorAssetManager::handleWatcherEvents()
                     MLOG(STR("AssetWatcher:: Reloading ") + evt.path);
                     // Also rebuilds dependents (materials of a shader,
                     // cubemaps of a face texture).
+                    referenceMap.updateAsset(source(), it->second->getAssetId(), evt.path);
                     reloadAsset(it->second);
+                    // The file changed: its preview is stale too. Needed now
+                    // that textures have thumbnails cached on disk.
+                    invalidateThumbnail(it->second);
                     ++totalHotReloadCount;
                 }
                 break;
@@ -543,6 +629,14 @@ void MEditorAssetManager::openAsset(MAsset* asset)
     if (asset == nullptr)
         return;
     MLOG(SString::format("EditorAssetManager:: Open Asset {0}", asset->getName()));
+
+    // Data tables open in the editor's Table Editor.
+    if (auto* table = dynamic_cast<MTableDataAsset*>(asset))
+    {
+        MTableEditorWindow::openTable(table);
+        return;
+    }
+
     if (!asset->openAsset())
     {
         const SString fullPath = asset->getFullPath();
@@ -576,6 +670,7 @@ int MEditorAssetManager::saveDirtyAssets()
         if (asset->save())
         {
             asset->clearDirty();
+            referenceMap.updateAsset(source(), asset->getAssetId(), path);
             invalidateThumbnail(asset);
             ++savedCount;
             MLOG(SString::format("Auto-saved dirty asset: {0}", path));

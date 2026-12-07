@@ -15,6 +15,7 @@ enum class EThumbnailAssetType
     StaticMesh,
     SkeletalMesh,  // drawn in bind pose
     Material,  // material asset - rendered onto a UV sphere
+    Texture,   // downscaled from the image file; the texture asset is not loaded
 };
 
 struct SAssetThumbnailRequest
