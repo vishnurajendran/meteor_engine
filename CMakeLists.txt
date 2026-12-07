@@ -170,6 +170,28 @@ target_include_directories(imguizmo PUBLIC
 target_link_libraries(imguizmo PRIVATE ImGui-SFML::ImGui-SFML)
 
 # ---------------------------------------------------------------------------
+# IMNODES (editor only - Window/References, the asset reference graph)
+# ---------------------------------------------------------------------------
+# Its own CMakeLists finds imgui through find_package, which fails in a
+# FetchContent build, so only download it (SOURCE_SUBDIR points nowhere) and
+# build its single source file against our imgui here.
+FetchContent_Declare(
+        imnodes
+        GIT_REPOSITORY https://github.com/Nelarius/imnodes.git
+        GIT_TAG master
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR do-not-build
+)
+FetchContent_MakeAvailable(imnodes)
+
+add_library(imnodes STATIC ${imnodes_SOURCE_DIR}/imnodes.cpp)
+target_include_directories(imnodes PUBLIC
+        ${imnodes_SOURCE_DIR}
+        ${imgui_SOURCE_DIR}
+)
+target_link_libraries(imnodes PRIVATE ImGui-SFML::ImGui-SFML)
+
+# ---------------------------------------------------------------------------
 # PUGIXML
 # ---------------------------------------------------------------------------
 FetchContent_Declare(
@@ -647,6 +669,7 @@ if (BUILD_EDITOR)
             meteor_core
 
             imguizmo
+            imnodes                    # reference graph window
             ImGuiFileDialog
             ${METEOR_RMLUI_DEBUGGER}   # the editor's UI debugger toggle; never in games
             diff_match_patch           # undo history (editor only)

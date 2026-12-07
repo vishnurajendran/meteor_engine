@@ -95,6 +95,9 @@ public:
     // -- Animation sources (MAnimClipAsset or MSkeletalMeshAsset) -------------------
     // Ordered: for clips with the same name, a later source wins.
     [[nodiscard]] int getAnimationSourceCount() const { return static_cast<int>(animationSources.size()); }
+
+    // Fields, plus the animation sources (kept in a plain vector).
+    [[nodiscard]] std::vector<SString> getReferences() const override;
     [[nodiscard]] const TAssetRef<MAsset>& getAnimationSource(int index) const { return animationSources[index]; }
     void addAnimationSource(const TAssetRef<MAsset>& source);
     void setAnimationSource(int index, const TAssetRef<MAsset>& source);

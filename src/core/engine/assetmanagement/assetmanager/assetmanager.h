@@ -141,6 +141,11 @@ protected:
 
     static MAssetManager* managerInstance;
     virtual bool loadAsset(SString path);
+
+    // Assets reloadAsset() must rebuild after `asset` reloads. Default: every
+    // deferred-load asset whose dependsOn() names it. The editor narrows the
+    // search with its reference map.
+    virtual void collectReloadDependents(MAsset* asset, std::vector<MAsset*>& out);
     virtual void addToDeferredLoadableAssetList(MAsset* asset);
 
     // Removes the asset from every map and list and deletes it. Does not touch

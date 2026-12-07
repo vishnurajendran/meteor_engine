@@ -327,20 +327,24 @@ bool MAssetManager::reloadAsset(MAsset* asset)
 
     const bool ok = asset->requestReload();
 
-    const SString& reloadedPath = asset->getPath();
-    for (auto* dependent : defferedLoadableAssetList)
+    std::vector<MAsset*> dependents;
+    collectReloadDependents(asset, dependents);
+    for (auto* dependent : dependents)
     {
-        if (!dependent || dependent == asset)
-            continue;
-        if (!dependent->dependsOn(reloadedPath))
-            continue;
-
         MLOG(STR("AssetManager:: Rebuilding dependent ") + dependent->getPath());
         dependent->deferredAssetLoad(true);
     }
 
     onAssetReloaded().broadcast(asset);
     return ok;
+}
+
+void MAssetManager::collectReloadDependents(MAsset* asset, std::vector<MAsset*>& out)
+{
+    const SString& reloadedPath = asset->getPath();
+    for (auto* dependent : defferedLoadableAssetList)
+        if (dependent && dependent != asset && dependent->dependsOn(reloadedPath))
+            out.push_back(dependent);
 }
 
 TMulticastDelegate<MAsset*>& MAssetManager::onAssetLoaded()

@@ -3,6 +3,8 @@
 #include "core/memory/mnew.h"
 #include "core/utils/guid.h"
 #include "core/utils/logger.h"
+#include "core/engine/assetmanagement/asset/asset_reference_field.h"
+#include "data/serialized_class_base.h"
 
 MObject::MObject()
 {
@@ -24,6 +26,25 @@ SString MObject::toString() const
 bool MObject::equals(const MObject* obj) const
 {
     return obj && obj->guid == guid;
+}
+
+std::vector<SString> MObject::getReferences() const
+{
+    std::vector<SString> references;
+    const auto* serialized = dynamic_cast<const SerializedClassBase*>(this);
+    if (!serialized)
+        return references;
+
+    for (const FieldBase* field : serialized->getFields())
+    {
+        const auto* refField = dynamic_cast<const IAssetReferenceField*>(field);
+        if (!refField)
+            continue;
+        SString ref = refField->getAssetReference();
+        if (!ref.empty())
+            references.push_back(std::move(ref));
+    }
+    return references;
 }
 
 void MObject::operator delete(void* ptr)

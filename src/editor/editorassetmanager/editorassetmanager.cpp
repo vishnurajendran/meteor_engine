@@ -83,6 +83,10 @@ void MEditorAssetManager::refresh()
 
     MAssetManager::refresh();
 
+    // Rescans only assets whose file changed since the saved map was written.
+    referenceMap.sync(source(), assetMap);
+    referenceMap.saveIfDirty();
+
     scanDirectories();
 
     buildAssetTree();
@@ -105,6 +109,8 @@ void MEditorAssetManager::refresh()
 
 void MEditorAssetManager::cleanup()
 {
+    referenceMap.saveIfDirty();
+
     // Assets are about to be deleted; make sure nothing on the watcher thread
     // is mid-scan and no events referring to them are handled afterwards.
     watcherThread.stop();
@@ -120,7 +126,40 @@ int MEditorAssetManager::tickHotReload()
 
     // Thumbnail generation -- one per frame.
     thumbnailRenderer.tick(thumbnailCache);
+
+    // Edits arrive in bursts (a save, a reimport); write the map at most
+    // every couple of seconds.
+    const auto now = std::chrono::steady_clock::now();
+    if (now - referenceMapLastSave >= std::chrono::seconds(2))
+    {
+        referenceMapLastSave = now;
+        referenceMap.saveIfDirty();
+    }
     return 0;
+}
+
+void MEditorAssetManager::rebuildReferenceMap()
+{
+    referenceMap.clear();
+    referenceMap.sync(source(), assetMap);
+    referenceMap.saveIfDirty();
+}
+
+void MEditorAssetManager::collectReloadDependents(MAsset* asset, std::vector<MAsset*>& out)
+{
+    if (!asset || !referenceMap.isIndexed(asset->getAssetId()))
+    {
+        MAssetManager::collectReloadDependents(asset, out);   // map doesn't know it yet
+        return;
+    }
+
+    const SString& reloadedPath = asset->getPath();
+    for (const auto& userId : referenceMap.getUsedBy(asset->getAssetId()))
+    {
+        MAsset* user = peekAssetById(userId);
+        if (user && user != asset && user->hasDeferredLoad() && user->dependsOn(reloadedPath))
+            out.push_back(user);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -147,6 +186,7 @@ bool MEditorAssetManager::onFileAdded(const SString& rawPath, bool rebuildTree)
     }
 
     MLOG(STR("EditorAssetManager:: Loaded ") + path);
+    referenceMap.updateAsset(source(), assetMap[path]->getAssetId(), path);
     watcherThread.watchPath(path);
     watcherThread.addKnownPath(path);
 
@@ -218,6 +258,7 @@ bool MEditorAssetManager::unregisterAsset(const SString& path)
     if (it != assetMap.end() && it->second)
     {
         thumbnailCache.evict(it->second->getAssetId());
+        referenceMap.removeAsset(it->second->getAssetId());
 
         // The base class deletes the asset. If the inspector is showing it,
         // drop the selection first or the inspector draws freed memory next
@@ -257,6 +298,7 @@ void MEditorAssetManager::handleWatcherEvents()
                     MLOG(STR("AssetWatcher:: Reloading ") + evt.path);
                     // Also rebuilds dependents (materials of a shader,
                     // cubemaps of a face texture).
+                    referenceMap.updateAsset(source(), it->second->getAssetId(), evt.path);
                     reloadAsset(it->second);
                     // The file changed: its preview is stale too. Needed now
                     // that textures have thumbnails cached on disk.
@@ -615,6 +657,7 @@ int MEditorAssetManager::saveDirtyAssets()
         if (asset->save())
         {
             asset->clearDirty();
+            referenceMap.updateAsset(source(), asset->getAssetId(), path);
             invalidateThumbnail(asset);
             ++savedCount;
             MLOG(SString::format("Auto-saved dirty asset: {0}", path));

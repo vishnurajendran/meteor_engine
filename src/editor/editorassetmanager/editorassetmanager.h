@@ -7,6 +7,7 @@
 #ifndef EDITORASSETMANAGER_H
 #define EDITORASSETMANAGER_H
 
+#include <chrono>
 #include <memory>
 #include <queue>
 #include <set>
@@ -17,6 +18,7 @@
 #include "editor_asset_directory_node.h"
 #include "asset_watcher_thread.h"
 #include "thumbnail_renderer.h"
+#include "references/asset_reference_map.h"
 
 class IWritableAssetSource;
 class MDirectoryAssetSource;
@@ -44,6 +46,14 @@ public:
     int getTotalHotReloadCount() const { return totalHotReloadCount; }
 
     [[nodiscard]] SAssetDirectoryNode* getAssetRootNode() const { return assetsTreeRoot; }
+
+    // -- References ------------------------------------------------------------
+    // Which asset uses which (see asset_reference_map.h). Kept up to date on
+    // refresh, file changes, saves, imports and deletes.
+    [[nodiscard]] const MAssetReferenceMap& getReferenceMap() const { return referenceMap; }
+
+    // Forgets the map and rescans every asset.
+    void rebuildReferenceMap();
 
     // -- Asset ping -- "focus in browser" --------------------------------------
     void    pingAsset(const SString& assetId) { pendingPingAssetId = assetId; }
@@ -137,6 +147,11 @@ public:
 protected:
     bool unregisterAsset(const SString& path) override;
 
+    // Narrows the dependents to the assets the reference map says use it, then
+    // confirms each with dependsOn(), so a reload rebuilds exactly what it did
+    // before without checking every deferred asset.
+    void collectReloadDependents(MAsset* asset, std::vector<MAsset*>& out) override;
+
     // Warns (once per path) when a script looks up an asset by path that a
     // published game would not contain: it is outside the always-pack
     // folders, so it only ships if a scene happens to reference it.
@@ -177,6 +192,9 @@ private:
 
     std::set<SString>      directoryPaths;
     std::set<SString>      scriptLookupWarned;   // paths already warned about (onScriptAssetLookup)
+
+    MAssetReferenceMap     referenceMap;
+    std::chrono::steady_clock::time_point referenceMapLastSave{};   // throttles saveIfDirty()
 
     MAssetTemplateRegistry templateRegistry;
     bool                   templatesRegistered = false;
