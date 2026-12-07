@@ -3,6 +3,8 @@
 //
 
 #include "windowing.h"
+
+#include <algorithm>
 #include "SFML/Window/Mouse.hpp"
 #include <windows.h>
 #include <GL/glew.h>
@@ -97,6 +99,80 @@ bool MWindow::initialiseWindow(const SString& inTitle, SVector2 inSize, int inFp
     return true;
 }
 
+bool MWindow::setRenderResolution(SVector2 resolution)
+{
+    const sf::Vector2u size(static_cast<unsigned>((std::max)(1.0f, resolution.x)),
+                            static_cast<unsigned>((std::max)(1.0f, resolution.y)));
+
+    // Same depth buffer as the window; the pipeline renders into it the same way
+    // it renders into the editor's scene view texture.
+    sf::ContextSettings textureSettings;
+    textureSettings.depthBits = 24;
+
+    auto texture = std::make_unique<sf::RenderTexture>();
+    if (!texture->resize(size, textureSettings))
+    {
+        MERROR(SString::format("Window:: could not create a {0}x{1} render texture; rendering at the window's size",
+                               static_cast<int>(size.x), static_cast<int>(size.y)));
+        return false;
+    }
+    // Smooth scaling when the window isn't the render size.
+    texture->setSmooth(true);
+
+    SRenderBuffer* buffer = nullptr;
+    if (!SRenderBuffer::makeFromRenderTarget(texture.get(), buffer))
+        return false;
+
+    delete textureBuffer;
+    renderTexture = std::move(texture);
+    textureBuffer = buffer;
+    MVERBOSE(SString::format("Window:: rendering at {0}x{1}, scaled to the window",
+                             static_cast<int>(size.x), static_cast<int>(size.y)));
+    return true;
+}
+
+SVector2 MWindow::getRenderResolution() const
+{
+    if (renderTexture)
+        return { static_cast<float>(renderTexture->getSize().x), static_cast<float>(renderTexture->getSize().y) };
+    return { static_cast<float>(coreWindow.getSize().x), static_cast<float>(coreWindow.getSize().y) };
+}
+
+sf::FloatRect MWindow::presentRect() const
+{
+    const sf::Vector2f window(static_cast<float>(coreWindow.getSize().x), static_cast<float>(coreWindow.getSize().y));
+    const SVector2     render = getRenderResolution();
+    if (window.x < 1.0f || window.y < 1.0f || render.x < 1.0f || render.y < 1.0f)
+        return { { 0.0f, 0.0f }, window };
+
+    const float        scale = (std::min)(window.x / render.x, window.y / render.y);   // parenthesised: windows.h defines min/max
+    const sf::Vector2f size(render.x * scale, render.y * scale);
+    return { { (window.x - size.x) * 0.5f, (window.y - size.y) * 0.5f }, size };
+}
+
+void MWindow::getWindowToRenderMapping(SVector2& origin, SVector2& scale) const
+{
+    if (!renderTexture)
+    {
+        origin = SVector2(0.0f);
+        scale  = SVector2(1.0f);
+        return;
+    }
+    const sf::FloatRect rect   = presentRect();
+    const SVector2      render = getRenderResolution();
+    origin = SVector2(rect.position.x, rect.position.y);
+    scale  = SVector2(rect.size.x > 0.0f ? render.x / rect.size.x : 1.0f,
+                      rect.size.y > 0.0f ? render.y / rect.size.y : 1.0f);
+}
+
+SVector2 MWindow::windowToRender(const sf::Vector2i windowPosition) const
+{
+    SVector2 origin, scale;
+    getWindowToRenderMapping(origin, scale);
+    return { (static_cast<float>(windowPosition.x) - origin.x) * scale.x,
+             (static_cast<float>(windowPosition.y) - origin.y) * scale.y };
+}
+
 bool MWindow::isOpen() const {
     return coreWindow.isOpen();
 }
@@ -133,6 +209,24 @@ void MWindow::update(float deltaTime) {
         pipelineManagerInstance->preRender();
         pipelineManagerInstance->render();
         pipelineManagerInstance->postRender();
+    }
+
+    // Fixed render resolution: the frame is in the texture; scale it into the
+    // window with black bars.
+    if (renderTexture)
+    {
+        renderTexture->display();
+        (void)coreWindow.setActive(true);
+        // The pipeline's raw GL calls leave state SFML doesn't know about.
+        coreWindow.resetGLStates();
+        coreWindow.clear(sf::Color::Black);
+
+        const sf::FloatRect rect   = presentRect();
+        const SVector2      render = getRenderResolution();
+        sf::Sprite frame(renderTexture->getTexture());
+        frame.setPosition(rect.position);
+        frame.setScale({ rect.size.x / render.x, rect.size.y / render.y });
+        coreWindow.draw(frame);
     }
 
     coreWindow.display();

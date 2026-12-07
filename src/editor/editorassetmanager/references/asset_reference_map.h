@@ -8,7 +8,10 @@
 //
 // -- How references are found ---------------------------------------------------
 // Each asset's file and its .meta are scanned as text for
-//   - "guid:<id>"      the form scenes, materials, cubemaps, ... save, and
+//   - "guid:<id>"      the form scenes, materials, cubemaps, ... save,
+//   - a bare GUID      "3d4c5ab2-7f32-..." (MAssetManager.findById in a
+//                      script), but only one a registered asset has - scenes
+//                      are full of entity GUIDs in the same format - and
 //   - asset paths      "assets/sfx/boom.wav" - hand-written files, older files,
 //                      and script lookups like MAssetManager.find("...").
 // Binary files (images, audio, models, fonts) are skipped: they hold no
@@ -35,6 +38,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <string_view>
+#include <unordered_set>
 #include <map>
 #include <unordered_map>
 #include <utility>
@@ -92,11 +97,16 @@ public:
     bool saveIfDirty();
 
     // -- Scanning (exposed for tests and tools) --------------------------------------
-    // Every reference in `text`: "guid:<id>" tokens as their GUID, and tokens
+    // Every reference in `text`: "guid:<id>" tokens as their GUID, tokens
     // that `resolvePath` maps to a GUID (it gets a normalised asset path and
-    // returns "" for anything that isn't an asset). Sorted, no duplicates.
+    // returns "" for anything that isn't an asset), and bare GUIDs that
+    // `isKnownGuid` accepts. Sorted, no duplicates.
     static std::vector<SString> scanText(const char* text, size_t size,
-                                         const std::function<SString(const SString&)>& resolvePath);
+                                         const std::function<SString(const SString&)>& resolvePath,
+                                         const std::function<bool(const SString&)>&    isKnownGuid = {});
+
+    // 8-4-4-4-N hex groups, N >= 12 (the engine's GUIDs can be longer than 12).
+    static bool looksLikeGuid(std::string_view token);
 
 private:
     struct SEntry
@@ -119,6 +129,7 @@ private:
     std::unordered_map<SString, SEntry>               entries;    // keyed by GUID: the uses map
     std::unordered_map<SString, std::vector<SString>> usedBy;     // reverse of entries' uses
     std::unordered_map<SString, SString>              guidByPath; // registered assets, for path tokens
+    std::unordered_set<SString>                       registeredIds; // their GUIDs, for bare GUID tokens
     SString  mapFile;          // file the entries belong to; a project switch reloads
     uint64_t generation = 0;
     bool    loaded = false;

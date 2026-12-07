@@ -26,7 +26,8 @@ namespace
 {
     const std::vector<SString> EMPTY_LIST;
 
-    constexpr const char* FILE_HEADER    = "# meteor asset reference map v1";
+    // v2: bare GUIDs are references too, so v1 maps are rescanned once.
+    constexpr const char* FILE_HEADER    = "# meteor asset reference map v2";
     constexpr size_t      MAX_SCAN_BYTES = 32u * 1024u * 1024u;   // bigger files are data, not references
     constexpr size_t      BINARY_SNIFF   = 8192;                  // a NUL in here = binary file
     constexpr size_t      MAX_TOKEN      = 1024;
@@ -90,12 +91,14 @@ void MAssetReferenceMap::sync(const IAssetSource& source, const std::vector<SPat
 
     // Registered assets right now: path -> GUID, for resolving path tokens.
     guidByPath.clear();
+    registeredIds.clear();
     std::unordered_set<SString> live;
     for (const auto& [path, assetId] : assets)
     {
         guidByPath[path] = assetId;
         live.insert(assetId);
     }
+    registeredIds = live;
 
     // Assets that are gone.
     std::vector<SString> removed;
@@ -144,6 +147,7 @@ void MAssetReferenceMap::updateAsset(const IAssetSource& source, const SString& 
     if (!loaded)
         load();
     guidByPath[path] = assetId;
+    registeredIds.insert(assetId);
     rescan(source, assetId, path);
 }
 
@@ -155,6 +159,7 @@ void MAssetReferenceMap::removeAsset(const SString& assetId)
 
     if (const auto pathIt = guidByPath.find(it->second.path); pathIt != guidByPath.end() && pathIt->second == assetId)
         guidByPath.erase(pathIt);
+    registeredIds.erase(assetId);
 
     setUses(assetId, {});
     entries.erase(assetId);
@@ -203,8 +208,30 @@ std::vector<SString> MAssetReferenceMap::collectUsesRecursive(const std::vector<
 // Scanning
 // ---------------------------------------------------------------------------
 
+bool MAssetReferenceMap::looksLikeGuid(const std::string_view token)
+{
+    static constexpr size_t groups[] = { 8, 4, 4, 4 };
+    size_t pos = 0;
+    for (const size_t length : groups)
+    {
+        if (pos + length >= token.size() || token[pos + length] != '-')
+            return false;
+        for (size_t i = pos; i < pos + length; ++i)
+            if (!std::isxdigit(static_cast<unsigned char>(token[i])))
+                return false;
+        pos += length + 1;
+    }
+    if (token.size() - pos < 12)
+        return false;
+    for (size_t i = pos; i < token.size(); ++i)
+        if (!std::isxdigit(static_cast<unsigned char>(token[i])))
+            return false;
+    return true;
+}
+
 std::vector<SString> MAssetReferenceMap::scanText(const char* text, const size_t size,
-                                                  const std::function<SString(const SString&)>& resolve)
+                                                  const std::function<SString(const SString&)>& resolve,
+                                                  const std::function<bool(const SString&)>&    isKnownGuid)
 {
     std::vector<SString> found;
     size_t i = 0;
@@ -228,6 +255,15 @@ std::vector<SString> MAssetReferenceMap::scanText(const char* text, const size_t
                 ++end;
             if (end > 5)
                 found.emplace_back(std::string(token.substr(5, end - 5)));
+            continue;
+        }
+
+        // A bare GUID: only one an asset is registered under counts.
+        if (isKnownGuid && looksLikeGuid(token))
+        {
+            SString guid{ std::string(token) };
+            if (isKnownGuid(guid))
+                found.push_back(std::move(guid));
             continue;
         }
 
@@ -266,7 +302,8 @@ void MAssetReferenceMap::rescan(const IAssetSource& source, const SString& asset
     }
 
     std::vector<SString> uses = scanText(text.data(), text.size(),
-                                         [this](const SString& p) { return resolvePath(p); });
+                                         [this](const SString& p) { return resolvePath(p); },
+                                         [this](const SString& g) { return registeredIds.contains(g); });
     std::erase(uses, assetId);   // an asset doesn't depend on itself
 
     SEntry& entry = entries[assetId];

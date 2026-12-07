@@ -17,9 +17,12 @@
 // by name - shader include files and Lua engine modules - are stored in the
 // paks as core assets (no meta, no GUID).
 //
-// Packs exactly what the editor's asset source lists, so a publish contains
-// the same assets the editor loaded. Orphaned .meta files (left behind by
-// deleted assets) are never packed and are reported as warnings.
+// Packs the project files the publish plan picked (publish_plan.h: ticked
+// scenes, what they reference, always-pack folders, ...), or every file the
+// editor's asset source lists when the plan says "pack everything". Engine
+// assets (meteor_assets/) are always packed in full. Orphaned .meta files
+// (left behind by deleted assets) are never packed and are reported as
+// warnings.
 //
 // The work runs on a background thread. Everything is written to a staging
 // folder first; the output folder is only touched once the build succeeded,
@@ -54,6 +57,11 @@ struct SPublishSettings
     SString  publisher;
     SString  startupScenePath;
     uint32_t maxPakSizeMB = 512;
+
+    // Project files to pack (SPublishPlan::includedPaths). Ignored when
+    // packEverything is set.
+    std::vector<SString> projectPaths;
+    bool                 packEverything = false;
 };
 
 enum class EPublishState

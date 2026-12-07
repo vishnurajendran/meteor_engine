@@ -15,7 +15,10 @@
 //       <folder path="assets/resources/"/>
 //     </alwaysPackFolders>
 //     <startupScene path="assets/scenes/main.scml"/>
-//     <publish version="1.0.0" buildNumber="1" publisher="" outputDirectory="" maxPakSizeMB="512"/>
+//     <publish version="1.0.0" buildNumber="1" publisher="" outputDirectory="" maxPakSizeMB="512"
+//              packEverything="false">
+//       <scenes><scene path="assets/scenes/main.scml"/></scenes>
+//     </publish>
 //   </project>
 //
 // Only `name` is required. Missing values fall back to the defaults below,
@@ -52,6 +55,13 @@ struct SProjectDescriptor
     SString              publisher;
     SString              publishOutputDirectory;
     int                  maxPakSizeMB = 512;
+
+    // Publish window: scenes ticked on its Scenes page. Unset (a project
+    // never published with the new window): every scene is ticked.
+    std::vector<SString> publishScenes;
+    bool                 publishScenesSet = false;
+    // Pack every project file instead of what the ticked scenes need.
+    bool                 publishPackEverything = false;
 
     // Load from / save to a .mtproj file. load() leaves defaults for anything
     // missing and returns false only if the file is unreadable or not a

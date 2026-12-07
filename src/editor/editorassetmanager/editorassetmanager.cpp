@@ -138,6 +138,18 @@ int MEditorAssetManager::tickHotReload()
     return 0;
 }
 
+void MEditorAssetManager::refreshReferences(const SString& rawPath)
+{
+    const SString path = MAssetPath::normalize(rawPath);
+    if (const MAsset* asset = peekAsset(path))
+        referenceMap.updateAsset(source(), asset->getAssetId(), path);
+}
+
+void MEditorAssetManager::syncReferenceMap()
+{
+    referenceMap.sync(source(), assetMap);
+}
+
 void MEditorAssetManager::rebuildReferenceMap()
 {
     referenceMap.clear();
@@ -244,8 +256,9 @@ void MEditorAssetManager::onScriptAssetLookup(const SString& reference, MAsset* 
 
     MWARN(SString::format(
         "Script lookup MAssetManager.find(\"{0}\") works in the editor, but {1} is outside the always-pack "
-        "folders ({2}). A published game only contains it while a scene references it, otherwise the "
-        "lookup returns null. Move it into an always-pack folder.",
+        "folders ({2}). A published game contains it only if a packed file names it in full - a script with the "
+        "path written out does - so a path built at runtime returns null in the build. To be safe, move it into "
+        "an always-pack folder.",
         reference, path, folders));
 }
 

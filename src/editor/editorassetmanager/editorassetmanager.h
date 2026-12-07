@@ -55,6 +55,18 @@ public:
     // Forgets the map and rescans every asset.
     void rebuildReferenceMap();
 
+    // Rescans the assets whose files changed since the last scan (cheap: a
+    // stat per asset). For a "Refresh" in tools that read the map.
+    void syncReferenceMap();
+
+    // Rescans one asset now instead of waiting for the file watcher - for
+    // a file just written (the publisher saves the open scene, then plans).
+    void refreshReferences(const SString& path);
+
+    // Asset paths scripts looked up this session that are outside the
+    // always-pack folders (see onScriptAssetLookup).
+    [[nodiscard]] const std::set<SString>& getScriptLookupWarnings() const { return scriptLookupWarned; }
+
     // -- Asset ping -- "focus in browser" --------------------------------------
     void    pingAsset(const SString& assetId) { pendingPingAssetId = assetId; }
     SString consumePendingPing()              { SString id = pendingPingAssetId; pendingPingAssetId.clear(); return id; }

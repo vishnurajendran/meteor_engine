@@ -27,8 +27,9 @@ void MWindowViewportHost::update()
     const sf::Vector2i center(static_cast<int>(size.x / 2), static_cast<int>(size.y / 2));
     const bool locked = cursorState == ECursorState::Locked && window->hasFocus();
     if (locked)
-        window->setCursorPosition(center);
-    input->setMouseLocked(locked, SVector2(static_cast<float>(center.x), static_cast<float>(center.y)));
+        window->setCursorPosition(center);   // the OS cursor: window pixels
+    // The input subsystem works in render pixels, like the mouse events.
+    input->setMouseLocked(locked, window->windowToRender(center));
 }
 
 void MWindowViewportHost::setCursorShape(const SString& cursorName)

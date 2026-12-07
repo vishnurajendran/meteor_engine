@@ -285,6 +285,11 @@ void MPlayerApplication::initialise() {
     if(!window->isOpen())
         MERROR(STR("Failed to open window"));
 
+    // The game renders at the player's resolution setting whatever the
+    // window's size: resizing the window, or a fullscreen desktop mode, only
+    // scales the picture (black bars keep the aspect).
+    window->setRenderResolution(SVector2(winX, winY));
+
     registerSubsystems(package);
 
     MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>()->refresh();
@@ -310,11 +315,15 @@ void MPlayerApplication::createUIViewport()
     uiViewportHost = std::make_unique<MWindowViewportHost>(window.get());
     uiViewport     = ui->createViewport(uiViewportHost.get());
 
-    // Window events reach the UI as they are polled (start of the frame).
+    // Window events reach the UI as they are polled (start of the frame),
+    // mapped from window pixels to the game's render pixels.
     windowEventSubscription = window->onEvent.add([this](const sf::Event& event)
     {
-        if (uiViewport)
-            uiViewport->processWindowEvent(event);
+        if (!uiViewport || !window)
+            return;
+        SVector2 origin, scale;
+        window->getWindowToRenderMapping(origin, scale);
+        uiViewport->processWindowEvent(event, origin, scale);
     });
 }
 
@@ -323,15 +332,16 @@ void MPlayerApplication::subscribeWindowResize()
     if (!window)
         return;
 
-    // The pipeline sizes its buffers (G-buffer, scene, post-process targets)
+    // With a fixed render resolution (the normal case) a resize only changes
+    // how the frame is scaled into the window: nothing to do here. Without
+    // one, the pipeline sizes its buffers (G-buffer, scene, post-process)
     // only when its render target is set, so re-set it at the new size.
-    // Cameras and the UI read the target's size each frame on their own.
     windowResizedSubscription = window->onResized.add([this](const SVector2& size)
     {
         // Minimising reports 0x0 - keep the old buffers until it comes back.
         if (size.x < 1.0f || size.y < 1.0f)
             return;
-        if (pipelineManager && window)
+        if (pipelineManager && window && !window->hasFixedRenderResolution())
             pipelineManager->setRenderTarget(window->getRenderBuffer());
     });
 }
@@ -341,15 +351,16 @@ void MPlayerApplication::subscribeMouseInput()
     if (!window)
         return;
 
-    // The game viewport is the whole window, so window pixels are viewport
-    // pixels. Latched by input->poll() in run(), after the events.
-    mouseInputSubscription = window->onEvent.add([](const sf::Event& event)
+    // Mouse positions in the game's render pixels (the window scales the frame
+    // to fit, so window pixels differ). Latched by input->poll() in run(),
+    // after the events.
+    mouseInputSubscription = window->onEvent.add([this](const sf::Event& event)
     {
         auto* input = MEngineSubsystemRegistry::getSubsystem<IInputSubsystem>();
-        if (!input)
+        if (!input || !window)
             return;
 
-        auto toViewport = [](sf::Vector2i p) { return SVector2(static_cast<float>(p.x), static_cast<float>(p.y)); };
+        auto toViewport = [this](sf::Vector2i p) { return window->windowToRender(p); };
 
         if (const auto* moved = event.getIf<sf::Event::MouseMoved>())
             input->onMouseMoved(toViewport(moved->position));

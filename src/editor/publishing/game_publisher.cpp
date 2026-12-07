@@ -3,6 +3,7 @@
 //
 
 #include "editor/publishing/game_publisher.h"
+#include "editor/publishing/publish_plan.h"
 
 #include <algorithm>
 #include <cctype>
@@ -10,6 +11,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <unordered_set>
 
 #include "core/engine/assetmanagement/assetmanager/assetmanager.h"
 #include "core/engine/assetmanagement/source/asset_source.h"
@@ -423,8 +425,10 @@ bool MGamePublisher::collectAssets(const SJob& job, std::vector<SPendingAsset>& 
                 continue;
             const SString path = MAssetPath::normalize(
                 SString("meteor_assets/" + it->path().lexically_relative(engineAssets).generic_string()));
-            // Shader include files go in as core assets instead.
-            if (!MAssetPath::isIgnored(path) && !path.startsWith(SString(SHADER_UTILS_FOLDER) + "/"))
+            // Shader include files go in as core assets instead; editor-only
+            // files (its UI fonts, archives) don't go in at all.
+            if (!MAssetPath::isIgnored(path) && !path.startsWith(SString(SHADER_UTILS_FOLDER) + "/")
+                && MPublishPlanner::shipsEngineFile(path))
                 paths.push_back(path);
         }
         if (ec)
@@ -435,6 +439,20 @@ bool MGamePublisher::collectAssets(const SJob& job, std::vector<SPendingAsset>& 
     {
         return p.startsWith(SString(SHADER_UTILS_FOLDER) + "/");
     }), paths.end());
+
+    // Only the planned project files; engine assets always go in whole.
+    if (!job.settings.packEverything)
+    {
+        const std::unordered_set<SString> planned(job.settings.projectPaths.begin(), job.settings.projectPaths.end());
+        const size_t before = paths.size();
+        paths.erase(std::remove_if(paths.begin(), paths.end(), [&](const SString& p)
+        {
+            return !p.startsWith("meteor_assets/") && !planned.contains(MAssetPath::normalize(p));
+        }), paths.end());
+        log(ELogLevel::Info, SString::format("packing {0} of {1} files (unreferenced project assets left out)",
+                                             SString::fromInt(static_cast<int>(paths.size())),
+                                             SString::fromInt(static_cast<int>(before))));
+    }
     std::sort(paths.begin(), paths.end());
     paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
 
