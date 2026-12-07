@@ -217,6 +217,19 @@ MTexture* MTextureAsset::getTexture()
     return &texture;
 }
 
+size_t MTextureAsset::getMemoryFootprint() const
+{
+    if (!isLoaded())
+        return 0;
+    const auto size = const_cast<MTexture&>(texture).getCoreTexture()->getSize();
+    double bytes = static_cast<double>(size.x) * size.y * 4.0;
+    if (compression == ETextureCompression::DXT1)      bytes /= 8.0;   // 0.5 B/px
+    else if (compression == ETextureCompression::DXT5) bytes /= 4.0;   // 1 B/px
+    if (needsMipmaps(filterMin))
+        bytes *= 4.0 / 3.0;
+    return static_cast<size_t>(bytes);
+}
+
 bool MTextureAsset::onLoad()
 {
     return loadWithSettings();

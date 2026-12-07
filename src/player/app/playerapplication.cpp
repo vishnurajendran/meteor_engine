@@ -108,6 +108,11 @@ void MPlayerApplication::run() {
     if (sceneManagerRef)
         sceneManagerRef->processPendingLoad();
 
+    // Asset eviction: unloads unused lazy assets every few seconds. Here,
+    // between frames, so nothing is mid-way through using one.
+    if (auto* assets = dynamic_cast<MAssetManager*>(MEngineSubsystemRegistry::getSubsystem<IAssetManagerSubsystem>()))
+        assets->tick(deltaTime);
+
     // Cursor lock first, so the poll below latches the locked position.
     if (uiViewportHost)
         uiViewportHost->update();

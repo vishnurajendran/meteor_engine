@@ -26,6 +26,9 @@ bool MAsset::isValid() const { return ensureLoaded() && valid; }
 
 bool MAsset::ensureLoaded() const
 {
+    // Every data access counts as a use: eviction leaves recently used assets alone.
+    MAssetRefRegistry::touch(refRecord);
+
     switch (loadState)
     {
         case EAssetLoadState::Ready:    return true;
@@ -84,4 +87,5 @@ void MAssetTransientLoadScope::keep(const MAsset* asset)
 void MAsset::internal_SetAssetId(const SString& assetId)
 {
     this->assetId = assetId;
+    refRecord     = MAssetRefRegistry::acquire(assetId);
 }

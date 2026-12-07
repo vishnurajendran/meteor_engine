@@ -13,6 +13,7 @@
 #include "core/utils/meteor_paths.h"
 #include "core/utils/guid.h"
 #include "core/engine/subsystem/subsystem_registry.h"
+#include "core/engine/engine_statics.h"
 #include "pugixml.hpp"
 
 // ---------------------------------------------------------------------------
@@ -345,6 +346,89 @@ void MAssetManager::collectReloadDependents(MAsset* asset, std::vector<MAsset*>&
     for (auto* dependent : defferedLoadableAssetList)
         if (dependent && dependent != asset && dependent->dependsOn(reloadedPath))
             out.push_back(dependent);
+}
+
+// ---------------------------------------------------------------------------
+// Eviction
+// ---------------------------------------------------------------------------
+
+void MAssetManager::tick(const float deltaTime)
+{
+    MAssetRefRegistry::advanceClock();
+
+    const auto* settings = MEngineStatics::getEngineSettings();
+    if (!settings || !settings->assetEvictionEnabled.get())
+        return;
+
+    evictionTimer += deltaTime;
+    if (evictionTimer < std::max(1.0f, settings->assetEvictionInterval.get()))
+        return;
+    evictionTimer = 0.0f;
+
+    const int budgetMB = std::max(0, settings->assetMemoryBudgetMB.get());
+    evictUnusedAssets(std::max(0.0f, settings->assetEvictionIdleTime.get()),
+                      static_cast<size_t>(budgetMB) * 1024u * 1024u);
+}
+
+size_t MAssetManager::getLoadedAssetMemory() const
+{
+    size_t total = 0;
+    for (const auto& [path, asset] : assetMap)
+        if (asset && asset->isLazy() && asset->isLoaded())
+            total += asset->getMemoryFootprint();
+    return total;
+}
+
+size_t MAssetManager::evictUnusedAssets(const float minIdleSeconds, const size_t budgetBytes)
+{
+    const int64_t now     = MAssetRefRegistry::now();
+    const int64_t minIdle = static_cast<int64_t>(minIdleSeconds * 1000.0f);
+
+    struct SCandidate { MAsset* asset; int64_t lastUsed; size_t bytes; };
+    std::vector<SCandidate> candidates;
+    size_t loadedBytes = 0;
+
+    for (const auto& [path, asset] : assetMap)
+    {
+        // Only lazy assets can come back on their own; eager ones would stay empty.
+        if (!asset || !asset->isLazy() || !asset->isLoaded())
+            continue;
+        const size_t bytes = asset->getMemoryFootprint();
+        loadedBytes += bytes;
+
+        const SAssetRefRecord* record = asset->internal_getRefRecord();
+        if (!record || record->holders.load(std::memory_order_acquire) > 0)
+            continue;   // held by a handle or an asset reference
+        const int64_t lastUsed = record->lastUsedMs.load(std::memory_order_relaxed);
+        if (now - lastUsed < minIdle)
+            continue;   // used recently
+        candidates.push_back({ asset, lastUsed, bytes });
+    }
+
+    if (budgetBytes > 0 && loadedBytes <= budgetBytes)
+        return 0;
+
+    // Coldest first, so a budget keeps the most recently used.
+    std::sort(candidates.begin(), candidates.end(),
+              [](const SCandidate& a, const SCandidate& b) { return a.lastUsed < b.lastUsed; });
+
+    size_t evicted = 0, freedBytes = 0;
+    for (const auto& candidate : candidates)
+    {
+        if (budgetBytes > 0 && loadedBytes - freedBytes <= budgetBytes)
+            break;
+        candidate.asset->unload();
+        freedBytes += candidate.bytes;
+        ++evicted;
+        MVERBOSE(STR("AssetManager:: evicted ") + candidate.asset->getPath());
+    }
+
+    if (evicted > 0)
+        MLOG(SString::format("AssetManager:: evicted {0} unused assets ({1} MB), {2} MB still loaded",
+                             SString::fromInt(static_cast<int>(evicted)),
+                             SString::fromInt(static_cast<int>(freedBytes / (1024 * 1024))),
+                             SString::fromInt(static_cast<int>((loadedBytes - freedBytes) / (1024 * 1024)))));
+    return evicted;
 }
 
 TMulticastDelegate<MAsset*>& MAssetManager::onAssetLoaded()

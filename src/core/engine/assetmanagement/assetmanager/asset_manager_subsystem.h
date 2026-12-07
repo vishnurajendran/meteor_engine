@@ -47,7 +47,7 @@ public:
         if (assetMap.contains(path)) {
             auto* raw = dynamic_cast<T*>(assetMap[path]);
             if (raw && !raw->getAssetId().empty())
-                return TAssetHandle<T>(raw->getAssetId(), &resolveByGuid);
+                return makeHandle<T>(raw);
         }
         return TAssetHandle<T>();
     }
@@ -59,10 +59,23 @@ public:
         if (!assetMapByAssetId.contains(assetId))
             loadOnDemandById(assetId);
 
-        if (assetMapByAssetId.contains(assetId))
-            return TAssetHandle<T>(assetId, &resolveByGuid);
+        if (const auto it = assetMapByAssetId.find(assetId); it != assetMapByAssetId.end() && it->second)
+            return makeHandle<T>(it->second);
         return TAssetHandle<T>();
     }
+
+private:
+    // The asset already knows its holder record: no registry lookup, which
+    // matters for code that asks for a handle every draw.
+    template <typename T>
+    static TAssetHandle<T> makeHandle(MAsset* asset)
+    {
+        SAssetRefRecord* record = asset->internal_getRefRecord();
+        return record ? TAssetHandle<T>(asset->getAssetId(), &resolveByGuid, record)
+                      : TAssetHandle<T>(asset->getAssetId(), &resolveByGuid);
+    }
+
+public:
 
     // Parses a serialized asset reference.
     //

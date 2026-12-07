@@ -600,8 +600,11 @@ void MEditorReferenceWindow::drawNode(MEditorAssetManager& assets, const int ind
                 assets.requestThumbnail(asset);
             if (asset->isLoaded())
             {
+                // Holders keep it from being evicted (handles, asset references).
+                const SAssetRefRecord* record = asset->internal_getRefRecord();
+                const int holders = record ? record->holders.load(std::memory_order_relaxed) : 0;
                 ImGui::SameLine();
-                ImGui::TextDisabled("loaded");
+                ImGui::TextDisabled("loaded, %d holder%s", holders, holders == 1 ? "" : "s");
             }
         }
     }

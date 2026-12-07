@@ -109,6 +109,23 @@ public:
     // pointers to the old one dangle. Returns the new asset, or nullptr.
     virtual MAsset* reimportAsset(const SString& path);
 
+    // -- Eviction ----------------------------------------------------------------
+    // Unloads lazy assets nobody is using: no TAssetHandle / TAssetRef holds
+    // them (asset_ref_count.h) and nothing has accessed them for at least
+    // `minIdleSeconds`. Coldest first. With `budgetBytes` > 0 it stops as soon
+    // as the loaded lazy assets fit in the budget. The MAsset objects stay;
+    // their next use loads them again. Returns how many were unloaded.
+    // Main thread, between frames (tick() calls it).
+    size_t evictUnusedAssets(float minIdleSeconds, size_t budgetBytes = 0);
+
+    // Bytes the loaded lazy assets take (MAsset::getMemoryFootprint).
+    [[nodiscard]] size_t getLoadedAssetMemory() const;
+
+    // Advances the holders' clock every frame and runs evictUnusedAssets()
+    // every MEngineSettings::assetEvictionInterval seconds. The applications
+    // call it at the start of the frame.
+    void tick(float deltaTime) override;
+
     // Every asset path this manager can provide. The editor lists what is
     // loaded (everything); the player lists the whole package, loaded or not.
     [[nodiscard]] virtual std::vector<SString> listAssetPaths() const;
@@ -160,6 +177,7 @@ protected:
 
 private:
     std::function<void(float)>    refreshProgress;
+    float                         evictionTimer = 0.0f;
     std::vector<SString>          alwaysPackFolders;
     mutable std::mutex            assetSourceMutex;   // asset loads on other threads (audio streaming) read it
     std::shared_ptr<IAssetSource> assetSource;

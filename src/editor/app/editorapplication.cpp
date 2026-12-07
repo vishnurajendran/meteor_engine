@@ -68,6 +68,11 @@ void MEditorApplication::run() {
     if (sceneManagerRef)
         sceneManagerRef->processPendingLoad();
 
+    // Asset eviction: unloads unused lazy assets every few seconds. Here,
+    // between frames, so nothing is mid-way through using one.
+    if (assetManagerRef)
+        assetManagerRef->tick(deltaTime);
+
     const bool canTickPhysics = physicsEngineRef && physicsEngineRef->canTick();
     const bool canSimulate = simulationState == EEditorSimulationState::Simulating;
 

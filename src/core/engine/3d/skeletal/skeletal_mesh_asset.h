@@ -59,6 +59,9 @@ public:
 
     bool requestReload() override;
 
+    // Mesh data counted twice (CPU copy + GPU buffers). Clips are not counted.
+    [[nodiscard]] size_t getMemoryFootprint() const override;
+
 protected:
     bool onLoad() override { load(); return valid; }
     void onUnload() override;

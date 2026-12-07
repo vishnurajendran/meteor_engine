@@ -80,6 +80,22 @@ void MSkeletalMeshAsset::load()
                              SString::fromInt((int)clips.size())));
 }
 
+size_t MSkeletalMeshAsset::getMemoryFootprint() const
+{
+    if (!isLoaded())
+        return 0;
+    size_t bytes = 0;
+    for (const auto* mesh : meshes)
+    {
+        if (!mesh) continue;
+        bytes += mesh->getVertices().size() * sizeof(SVertex)
+               + mesh->getInfluenceOffsets().size() * sizeof(uint32_t)
+               + mesh->getInfluences().size() * sizeof(SBoneInfluence)
+               + mesh->getIndices().size() * sizeof(unsigned int);
+    }
+    return bytes * 2;
+}
+
 std::vector<SString> MSkeletalMeshAsset::getClipNames() const
 {
     ensureLoaded();

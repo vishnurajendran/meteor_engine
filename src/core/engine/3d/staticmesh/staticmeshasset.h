@@ -69,6 +69,9 @@ public:
 
     bool requestReload() override;
 
+    // Vertices and indices, counted twice: the CPU copy and the GPU buffers.
+    [[nodiscard]] size_t getMemoryFootprint() const override;
+
 protected:
     bool onLoad() override { loadMesh(); return valid; }
     void onUnload() override;

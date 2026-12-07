@@ -87,6 +87,9 @@ public:
     virtual MTexture* getTexture();
     bool requestReload() override;
 
+    // GPU texture: 4 bytes a pixel (less when compressed), +1/3 for mipmaps.
+    [[nodiscard]] size_t getMemoryFootprint() const override;
+
     // ── Import settings accessors ─────────────────────────────────────────
     ETextureFilterMin   getFilterMin()     const { return filterMin; }
     ETextureFilterMag   getFilterMag()     const { return filterMag; }

@@ -38,7 +38,8 @@ Rml::TextureHandle MRmlRenderInterface::LoadTexture(Rml::Vector2i& textureDimens
 
     if (manager && !path.empty())
     {
-        if (MTextureAsset* asset = manager->getAsset<MTextureAsset>(path).get())
+        const TAssetHandle<MTextureAsset> assetHandle = manager->getAsset<MTextureAsset>(path);
+        if (MTextureAsset* asset = assetHandle.get())
         {
             MTexture* texture = asset->getTexture();
             const unsigned int glId = texture ? texture->getTextureID() : 0;
@@ -51,7 +52,7 @@ Rml::TextureHandle MRmlRenderInterface::LoadTexture(Rml::Vector2i& textureDimens
                 const SVector2 size = texture->getSize();
                 textureDimensions = Rml::Vector2i(static_cast<int>(size.x), static_cast<int>(size.y));
                 const auto handle = static_cast<Rml::TextureHandle>(glId);
-                assetTextures.insert(handle);
+                assetTextures.insert_or_assign(handle, TAssetHandle<MAsset>(assetHandle));
                 return handle;
             }
         }

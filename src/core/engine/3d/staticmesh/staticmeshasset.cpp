@@ -198,6 +198,16 @@ bool MStaticMeshAsset::saveImportSettings() {
     return true;
 }
 
+size_t MStaticMeshAsset::getMemoryFootprint() const {
+    if (!isLoaded())
+        return 0;
+    size_t bytes = 0;
+    for (const auto* mesh : meshes)
+        if (mesh)
+            bytes += mesh->getVertices().size() * sizeof(SVertex) + mesh->getIndices().size() * sizeof(unsigned int);
+    return bytes * 2;
+}
+
 std::vector<MStaticMesh *> MStaticMeshAsset::getMeshes() const {
     ensureLoaded();
     return meshes;

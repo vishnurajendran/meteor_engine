@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/object/object.h"
+#include "asset_ref_count.h"
 #include "defferedloadableasset.h"
 
 // Where a lazily loaded asset is in its two-step load.
@@ -102,6 +103,14 @@ public:
 
     void internal_SetAssetId(const SString& assetId);
 
+    // Holder count and last-use time for this GUID (see asset_ref_count.h).
+    // nullptr until the asset has an id.
+    [[nodiscard]] SAssetRefRecord* internal_getRefRecord() const { return refRecord; }
+
+    // Rough bytes the loaded data takes (CPU + GPU), for the eviction memory
+    // budget. 0 when not loaded or not known.
+    [[nodiscard]] virtual size_t getMemoryFootprint() const { return 0; }
+
     // tries handling of asset open request.
     virtual bool openAsset() { return false; }
 
@@ -143,6 +152,7 @@ public:
 private:
     mutable EAssetLoadState loadState = EAssetLoadState::Ready;
     bool lazy = false;
+    SAssetRefRecord* refRecord = nullptr;
 
     friend class MAssetTransientLoadScope;
 };
