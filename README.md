@@ -7,7 +7,7 @@ You build a game in the **Meteorite** editor, script it in **Lua**, and publish 
 > [!WARNING]
 > Meteor is a **work in progress** and is **not ready for making games**. Expect breaking changes, missing features and rough edges.
 
-![Meteorite editor](https://drive.google.com/file/d/19GvAwkkymzyeTpma-gwOKThXH3PU_JUl/view)
+![Meteorite editor](https://lh3.googleusercontent.com/d/19GvAwkkymzyeTpma-gwOKThXH3PU_JUl)
 
 ## Documentation
 
