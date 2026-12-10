@@ -15,6 +15,7 @@
 #include "core/utils/meteor_paths.h"
 #include "editor/editor_constants.h"
 #include "editor/editorassetmanager/editorassetmanager.h"
+#include "editor/publishing/publish_plan.h"
 
 namespace fs = std::filesystem;
 
@@ -103,6 +104,7 @@ bool MEditorProjectManager::prepare()
 
     ensureDirectories();
     syncEngineScripting();
+    syncEngineAssets();
     ensureVsCodeSettings();
     ensureEditorLayout();
 
@@ -163,6 +165,83 @@ void MEditorProjectManager::syncEngineScripting() const
 
     if (updated > 0)
         MLOG(SString::format("ProjectManager:: updated {0} engine scripting file(s) in the project",
+                             SString::fromInt(updated)));
+}
+
+void MEditorProjectManager::syncEngineAssets() const
+{
+    // Running straight from the build output: the engine folder is the project.
+    if (SMeteorPaths::isEngineProject())
+        return;
+
+    const fs::path src = ENGINE_PATH(ENGINE_ASSETS_DIR).str();
+    const fs::path dst = PROJECT_PATH(ENGINE_ASSETS_DIR).str();
+
+    std::error_code ec;
+    if (!fs::exists(src, ec))
+    {
+        MWARN(SString("ProjectManager:: engine assets not found at ") + SString(src.generic_string()));
+        return;
+    }
+
+    const bool firstCopy = !fs::exists(dst, ec);
+
+    int updated   = 0;
+    int metasNew  = 0;
+    std::error_code walkEc;   // the walk's own, so a failed copy doesn't end it
+    for (fs::recursive_directory_iterator it(src, fs::directory_options::skip_permission_denied, walkEc), end;
+         !walkEc && it != end; it.increment(walkEc))
+    {
+        ec.clear();
+        if (!it->is_regular_file(ec)) continue;
+
+        const fs::path rel    = fs::relative(it->path(), src, ec);
+        const SString  asset  = SString(std::string(ENGINE_ASSETS_DIR) + "/" + rel.generic_string());
+        const bool     isMeta = rel.extension() == ".meta";
+
+        // Same set the publisher ships: not the editor's own UI fonts
+        // (meteor_assets/fonts/, read from the engine install) or archives.
+        // A .meta is judged by the file it belongs to.
+        const SString owner = isMeta ? SString(asset.str().substr(0, asset.str().size() - 5)) : asset;
+        if (!MPublishPlanner::shipsEngineFile(owner))
+            continue;
+
+        const fs::path target = dst / rel;
+
+        if (isMeta)
+        {
+            // The project's GUIDs win. The engine's .meta is only a seed: on
+            // the first copy it keeps the GUIDs this machine already gave
+            // the engine assets, so existing references keep working.
+            if (fs::exists(target, ec)) continue;
+            createDir(target.parent_path());
+            fs::copy_file(it->path(), target, ec);
+            if (ec)
+                MERROR(SString::format("ProjectManager:: cannot copy {0}: {1}",
+                                       SString(rel.generic_string()), SString(ec.message())));
+            else
+                ++metasNew;
+            continue;
+        }
+
+        if (sameContent(it->path(), target)) continue;
+
+        createDir(target.parent_path());
+        fs::copy_file(it->path(), target, fs::copy_options::overwrite_existing, ec);
+        if (ec)
+            MERROR(SString::format("ProjectManager:: cannot copy {0}: {1}",
+                                   SString(rel.generic_string()), SString(ec.message())));
+        else
+            ++updated;
+    }
+    if (walkEc)
+        MWARN(SString("ProjectManager:: could not list engine assets: ") + SString(walkEc.message()));
+
+    if (firstCopy)
+        MLOG(SString::format("ProjectManager:: copied engine assets into the project ({0} files, {1} existing GUIDs kept)",
+                             SString::fromInt(updated), SString::fromInt(metasNew)));
+    else if (updated > 0 || metasNew > 0)
+        MLOG(SString::format("ProjectManager:: updated {0} engine asset file(s) in the project",
                              SString::fromInt(updated)));
 }
 

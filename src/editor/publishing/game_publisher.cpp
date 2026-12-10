@@ -187,6 +187,11 @@ bool MGamePublisher::start(const SPublishSettings& settings, SString& outError)
         outError = "The output folder can't be inside the engine's meteor_assets folder";
         return false;
     }
+    if (isSameOrInside(output, job.projectRoot / "meteor_assets"))
+    {
+        outError = "The output folder can't be inside the project's meteor_assets folder";
+        return false;
+    }
     if (isSameOrInside(job.projectRoot, output))
     {
         outError = "The output folder can't be the project folder, or contain it";
@@ -416,8 +421,12 @@ bool MGamePublisher::collectAssets(const SJob& job, std::vector<SPendingAsset>& 
     // base source from meteor_assets/shader_base/. Pack the whole engine
     // meteor_assets folder so those reads work in the published game.
     {
-        const fs::path engineAssets = job.engineRoot / "meteor_assets";
+        // The project's copy when it has one - its files are what the asset
+        // source reads (and its .meta files hold the GUIDs scenes use).
         std::error_code ec;
+        fs::path engineAssets = job.projectRoot / "meteor_assets";
+        if (!fs::exists(engineAssets / "engine_assets", ec))
+            engineAssets = job.engineRoot / "meteor_assets";
         for (fs::recursive_directory_iterator it(engineAssets, fs::directory_options::skip_permission_denied, ec), end;
              !ec && it != end; it.increment(ec))
         {
