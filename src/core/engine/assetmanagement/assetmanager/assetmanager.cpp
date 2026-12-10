@@ -6,6 +6,7 @@
 #include <core/engine/assetmanagement/asset/asset.h>
 #include <core/meteor_utils.h>
 #include <algorithm>
+#include <filesystem>
 #include "assetimporter.h"
 #include "core/engine/assetmanagement/source/asset_sources.h"
 #include "core/engine/assetmanagement/source/directory_asset_source.h"
@@ -159,6 +160,20 @@ std::shared_ptr<IAssetSource> MAssetManager::createProjectSource(const std::vect
         return std::make_shared<MDirectoryAssetSource>(PROJECT_PATH(), searchPaths);
     }
 
+    // The project has its own copy of the engine assets (the editor syncs it
+    // on open, MEditorProjectManager::syncEngineAssets): read them from
+    // there, so their .meta GUIDs belong to the project and travel with it.
+    std::error_code ec;
+    if (std::filesystem::exists(PROJECT_PATH(ENGINE_ASSET_SEARCH_PATH).str(), ec))
+    {
+        std::vector<SString> searchPaths = projectAssetFolders;
+        searchPaths.push_back(ENGINE_ASSET_SEARCH_PATH);
+        return std::make_shared<MDirectoryAssetSource>(PROJECT_PATH(), searchPaths);
+    }
+
+    // No project copy (e.g. a project not opened in the editor since this
+    // was added): read the engine install, whose .meta files are local to
+    // this machine.
     auto project = std::make_shared<MDirectoryAssetSource>(PROJECT_PATH(), projectAssetFolders);
     auto engine  = std::make_shared<MDirectoryAssetSource>(ENGINE_PATH(),
                                                           std::vector<SString>{ ENGINE_ASSET_SEARCH_PATH });

@@ -88,8 +88,10 @@ public:
 
     // Builds the standard source for a project:
     //   - project folder (PROJECT_PATH) scanning `projectAssetFolders`
-    //   - engine install (ENGINE_PATH) for every path under "meteor_assets/",
-    //     scanning "meteor_assets/engine_assets/"
+    //   - "meteor_assets/" from the project's own copy when it has one
+    //     (<project>/meteor_assets/engine_assets/ exists), so engine asset
+    //     GUIDs are stored in the project; otherwise from the engine install
+    //     (ENGINE_PATH). Either way it scans "meteor_assets/engine_assets/".
     // When engine and project are the same folder (running from the build
     // output), this is a single directory source scanning both.
     static std::shared_ptr<IAssetSource> createProjectSource(const std::vector<SString>& projectAssetFolders);

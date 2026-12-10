@@ -10,12 +10,14 @@
 //
 //   prepare()           (before settings load)
 //       reads the .mtproj and makes sure the project layout exists:
-//       folders, engine scripting data synced from the engine install,
-//       .vscode/settings.json if missing. Safe to run on every open; it
-//       only creates what is missing and refreshes engine-owned copies.
+//       folders, engine scripting data and engine assets synced from the
+//       engine install, .vscode/settings.json if missing. Safe to run on
+//       every open; it only creates what is missing and refreshes
+//       engine-owned copies.
 //
 //   applyToAssetManager()   (before the first asset refresh)
-//       gives the asset manager a source over the project + engine install,
+//       gives the asset manager a source over the project (including its
+//       meteor_assets/ copy),
 //       adds <project>/templates to the template registry and sets
 //       __PROJECT_NAME__.
 //
@@ -36,6 +38,14 @@ public:
     // Engine-owned data copied into each project so VS Code (LuaLS) can use
     // relative paths. The engine itself always reads the ENGINE_PATH copy.
     static constexpr const char* ENGINE_SCRIPTING_DIR = ".engine_data/scripting";
+
+    // Engine assets copied into each project. The asset manager loads
+    // "meteor_assets/..." from this copy, so the .meta files (GUIDs) that
+    // scenes and materials reference live in the project and move with it
+    // to another computer. The files themselves are engine-owned and
+    // refreshed from the engine install on every open; the .meta files are
+    // project-owned and never overwritten.
+    static constexpr const char* ENGINE_ASSETS_DIR = "meteor_assets";
 
     // Per-project folders created on open (relative to PROJECT_PATH).
     static constexpr const char* PROJECT_TEMPLATES_DIR = "templates";
@@ -64,6 +74,7 @@ public:
 private:
     void ensureDirectories() const;
     void syncEngineScripting() const;
+    void syncEngineAssets() const;
     void ensureVsCodeSettings() const;
     void ensureEditorLayout() const;
 

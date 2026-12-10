@@ -7,9 +7,11 @@ namespace MeteorLauncher.Services;
 ///
 /// The launcher only creates the folders, the .mtproj and a .gitignore.
 /// The editor fills in the rest every time it opens a project
-/// (MEditorProjectManager::prepare): it syncs .engine_data/scripting from
-/// the engine install and writes .vscode/settings.json if missing. Keeping
-/// that logic in one place means engine upgrades reach old projects too.
+/// (MEditorProjectManager::prepare): it syncs .engine_data/scripting and
+/// meteor_assets/ from the engine install and writes .vscode/settings.json
+/// if missing. Keeping that logic in one place means engine upgrades reach
+/// old projects too. meteor_assets/ is not in the .gitignore: its .meta
+/// files hold the engine asset GUIDs the project's scenes reference.
 /// </summary>
 public static class ProjectScaffolder
 {
