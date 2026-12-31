@@ -4,6 +4,10 @@
 
 You build a game in the **Meteorite** editor, script it in **Lua**, and publish a standalone build that runs on **MeteorPlayer**.
 
+## Goals
+
+Meteor is primarily a **learning and experimentation** project, focused on a modular rendering architecture, clean separation between engine and editor, a scalable asset pipeline and a tooling-first workflow. Performance and memory use are not fully optimised yet, and APIs change as systems are rewritten.
+
 > [!WARNING]
 > Meteor is a **work in progress** and is **not ready for making games**. Expect breaking changes, missing features and rough edges.
 
@@ -55,33 +59,11 @@ Everything is built into `bin/`. Start `bin/MeteorLauncher.exe`, create a projec
 
 Build options, output layout and troubleshooting: [Getting Started](https://github.com/vishnurajendran/meteor_engine/wiki/Getting-Started).
 
-## A taste of scripting
-
-```lua
-local Spinner = CLASS("Spinner", Behaviour) {
-    degreesPerSecond = 90,          -- shows in the Inspector, tunable per entity
-
-    onTick = function(self, dt)
-        local e = self:myEntity()
-        local turn = SQuaternion.fromEuler(0, self.degreesPerSecond * dt, 0)
-        e:setRelativeRotation(turn * e:getRelativeRotation())
-    end,
-}
-
-return Spinner
-```
-
-More in the [Scripting Guide](https://github.com/vishnurajendran/meteor_engine/wiki/Guide-Scripting).
-
 ## Tech stack
 
 C++20 (MinGW-w64 GCC) · OpenGL 4.6, GLEW, GLM, stb · SFML 3 · Dear ImGui, ImGui-SFML, ImGuizmo, ImGuiFileDialog · RmlUi · Jolt Physics · miniaudio · Lua 5.4 + sol2 · Assimp · pugixml, [Serialized Class](https://github.com/vishnurajendran/serialized_class) · spdlog · .NET 10 for tooling
 
 Versions and how each is built: [Build System](https://github.com/vishnurajendran/meteor_engine/wiki/Build-System).
-
-## Goals
-
-Meteor is primarily a **learning and experimentation** project, focused on a modular rendering architecture, clean separation between engine and editor, a scalable asset pipeline and a tooling-first workflow. Performance and memory use are not fully optimised yet, and APIs change as systems are rewritten.
 
 ## License
 
